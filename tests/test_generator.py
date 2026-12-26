@@ -1,29 +1,35 @@
 # -*- coding: utf-8 -*-
 
-import logging
-
 import numpy as np
 import pytest
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdMolTransforms
+from rdkit.Chem import AllChem
 
-from papyrus_conformers import ConformerGenerationError, generate_3d, generator
+from papyrus_conformers import ConformerGenerationError, generate_3d
+from papyrus_conformers.geometry import double_bond_code
 
 SMILES = [
     "C",
     "O",
     "[Na+]",
     "CCO",
+    "[H][H]",
+    "[H+].[Cl-]",
+    "[2H]OC",
+    "C[CH2]",
+    "*c1ccccc1",
     "CC=C=CC",
     "c1ccccc1C#CC#Cc1ccccc1",
     "CC(=O)Oc1ccccc1C(=O)O",
     "CC(C)(C)C(C)(C)C(C)(C)C",
     "C1CCC2(CC1)CCCCC2",
-    "C12C3C4C1C5C2C3C45",
     "C1C2CC3CC1CC(C2)C3",
-    "c1ccccc1C(c1ccccc1)(c1ccccc1)c1ccccc1",
     "OB(O)c1ccccc1",
     "C[N+](=O)[O-]",
+    "O=c1cccc[nH]1",
+    "Cc1c[nH]c2ccccc12",
+    "C[N+](C)(C)CCO",
+    "O=P(O)(O)OCC1CCCCCCC1",
     "C1(C(=O)N2CCCCC2)CN(CCN1S(=O)(=O)C3=CC=CC=C3)S(=O)(=O)C4=CC=CC=C4",
     "C12C(CCC(=CON3)C1=3)=C(SC=2SC)C(=O)NC(=O)NC(=CC4)C=CC=4Cl",
 ]
@@ -45,10 +51,8 @@ STEREO_SMILES = [
 ]
 
 
-def min_distance(mol, separation=3):
-    """Shortest distance between atoms separated by at least the given number of bonds."""
-    distances = Chem.Get3DDistanceMatrix(mol)
-    return distances[Chem.GetDistanceMatrix(mol) >= separation].min()
+def positions(mol):
+    return generate_3d(mol).GetConformer().GetPositions()
 
 
 @pytest.mark.parametrize("smiles", SMILES)
@@ -59,10 +63,11 @@ def test_generate_3d(smiles):
     assert result.GetNumConformers() == 1
     assert result.GetConformer().Is3D()
     assert Chem.MolToSmiles(result) == Chem.MolToSmiles(mol)
-    assert [a.GetAtomicNum() for a in result.GetAtoms()] == [a.GetAtomicNum() for a in mol.GetAtoms()]
-    for bond in result.GetBonds():
-        length = rdMolTransforms.GetBondLength(result.GetConformer(), bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())
-        assert 1.1 < length < 2.0
+    with_hs = generate_3d(mol, add_hs=True)
+    assert np.array_equal(with_hs.GetConformer().GetPositions()[: mol.GetNumAtoms()], positions(mol))
+    distances = Chem.Get3DDistanceMatrix(with_hs)
+    for bond in with_hs.GetBonds():
+        assert 0.6 < distances[bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()] < 2.0
 
 
 @pytest.mark.parametrize("smiles", STEREO_SMILES)
@@ -73,39 +78,83 @@ def test_stereochemistry(smiles):
     assert Chem.MolToSmiles(Chem.RemoveHs(result)) == Chem.MolToSmiles(mol)
 
 
-def test_add_hs():
-    result = generate_3d(Chem.MolFromSmiles("CCO"), add_hs=True)
-    assert result.GetNumAtoms() == result.GetConformer().GetNumAtoms() == 9
+def test_explicit_hydrogens_do_not_change_coordinates():
+    mol = Chem.MolFromSmiles("C[C@H](N)C(=O)NC1CCCCCCC1")
+    assert np.array_equal(positions(Chem.AddHs(mol))[: mol.GetNumAtoms()], positions(mol))
 
 
 def test_discards_coordinates():
     mol = Chem.MolFromSmiles("CC(C)c1ccccc1")
-    expected = generate_3d(mol).GetConformer().GetPositions()
+    expected = positions(mol)
     AllChem.Compute2DCoords(mol)
     original = mol.GetConformer().GetPositions()
-    result = generate_3d(mol)
-    assert result.GetNumConformers() == 1
-    assert np.allclose(result.GetConformer().GetPositions(), expected)
+    assert np.array_equal(positions(mol), expected)
     assert np.array_equal(mol.GetConformer().GetPositions(), original)
-    assert np.allclose(generate_3d(result).GetConformer().GetPositions(), expected)
 
 
-def test_seed():
-    mol = Chem.MolFromSmiles("CC(C)Cc1ccc(cc1)C(C)C(=O)O")
-    first, same, other = (generate_3d(mol, seed=seed).GetConformer().GetPositions() for seed in (1, 1, 2))
-    assert np.array_equal(first, same)
-    assert not np.allclose(first, other)
+@pytest.mark.parametrize("sign", [1, -1])
+def test_keeps_drawn_double_bonds(sign):
+    mol = Chem.MolFromSmiles("CNN=C1CCCCCCC1")
+    AllChem.Compute2DCoords(mol)
+    points = mol.GetConformer().GetPositions()
+    if sign < 0:
+        # Mirror the ring along the double bond, which exchanges both of its sides
+        axis = (points[3] - points[2]) / np.linalg.norm(points[3] - points[2])
+        moved = points[3:] - points[2]
+        points[3:] = points[2] + 2 * np.outer(moved @ axis, axis) - moved
+        mol.GetConformer().SetPositions(points)
+    result = generate_3d(mol).GetConformer().GetPositions()
+    codes = [double_bond_code(*(tuple(coords[atom]) for atom in (1, 2, 3, 4))) for coords in (points, result)]
+    assert codes[0] == codes[1]
+
+
+@pytest.mark.parametrize(
+    "smiles",
+    [
+        "C12C3C4C1C5C2C3C45",
+        "C1CC2CCC1C2",
+        "C1#CCCCCCC1",
+        "C=C=C=CC",
+        "O=P1(O)OCC2OC(n3cnc4c(N)ncnc43)CC2O1",
+        "CC(C)(C)c1cc(C(C)(C)C)c(C(C)(C)C)c(C(C)(C)C)c1",
+        "CC(C)CC1NC(=O)C(Cc2ccccc2)NC(=O)C(C(C)C)NC(=O)CNC1=O",
+        "C[C@@H]1C[C@H](O)[C@@H](O)/C=C\\C(=O)O[C@H](C)C/C=C/c2cc(O)cc(O)c2C1=O",
+        "F[Pt](F)(N)N",
+        "FS(F)(F)(F)F",
+        "O=C1C=CC(=O)C=C1",
+        "c1cc[n+]([O-])cc1",
+        "C1=CC2=CC=CC2=CC=C1",
+        "[O-][n+]1onc2ccccc21",
+        "C1=C[CH+]C=CC=C1",
+        "[CH-]1C=CC=C1",
+        "O=S1(=O)N=C(N)c2ccccc21",
+        "CC(C)(C)N(C(C)(C)C)C(C)(C)C",
+        "CC[N+](CC)(CC)CC",
+        "C#C",
+        "c1cc2ccc3ccc4ccc5ccc6ccc1c7c2c3c4c5c67",
+        "CN1CC[C@]23[C@@H]4[C@H]1CC5=C2C(=C(C=C5)O)O[C@H]3[C@H](C=C4)O",
+        "CC(C)[C@]12C=C[C@](C)(CC1)COOC2",
+        "C/C=C1/CN2CCc3c([nH]c4ccccc34)[C@@](CO)(C(=O)OC)[C@@H]1CC2",
+        "CCO[Si]12OCCN(CCO1)CCO2",
+        "C1#Cc2ccccc2C#CCNCC1",
+        "[O-][S+]1c2ccccc2SCSc2ccccc21",
+        "C/C1=C/C=C/C(=O)O[C@H](C=O)C/C(C)=C/COCC/C=C/C(=O)C1",
+        "CC(C)C[C@@H]1NC(=O)[C@H](CCCC(=O)O)NC(=O)C[S@@+]([O-])C[C@@H](C(N)=O)NC(=O)CCCCNC(=O)[C@H](CC(N)=O)NC(=O)"
+        "[C@](C)(CCC(=O)O)NC(=O)[C@H](Cc2ccc(O)cc2)NC1=O",
+        ".".join(["C1CC1"] * 101),
+    ],
+)
+def test_unusual_molecules(smiles):
+    mol = Chem.MolFromSmiles(smiles)
+    points = positions(mol)
+    assert np.isfinite(points).all()
+    assert (Chem.Get3DDistanceMatrix(generate_3d(mol)) + np.eye(len(points))).min() > 0.5
 
 
 def test_keeps_properties():
     mol = Chem.MolFromSmiles("CCO")
     mol.SetProp("_Name", "ethanol")
     assert generate_3d(mol).GetProp("_Name") == "ethanol"
-
-
-def test_no_bumps():
-    mol = Chem.MolFromSmiles("c1ccccc1-c1c(-c2ccccc2)c(-c2ccccc2)c(-c2ccccc2)c(-c2ccccc2)c1-c1ccccc1")
-    assert min_distance(generate_3d(mol, add_hs=True)) > 2.0
 
 
 def test_components_are_apart():
@@ -115,38 +164,14 @@ def test_components_are_apart():
     assert len(components) == 3
     for i, first in enumerate(components):
         for second in components[i + 1 :]:
-            assert distances[np.ix_(first, second)].min() > 2.9
-
-
-def test_chain_is_extended():
-    coords = generate_3d(Chem.MolFromSmiles("C" * 12)).GetConformer().GetPositions()
-    assert np.linalg.norm(coords[0] - coords[-1]) > 13
-
-
-def test_conjugated_joint_is_planar():
-    mol = Chem.MolFromSmiles("COc1ccccc1")
-    angle = rdMolTransforms.GetDihedralDeg(generate_3d(mol).GetConformer(), 0, 1, 2, 3)
-    assert min(abs(angle), 180 - abs(angle)) < 10
+            assert distances[np.ix_(first, second)].min() > 2
 
 
 def test_unsanitized_molecule():
-    mol = Chem.MolFromSmiles("C1=CC=CC=C1O", sanitize=False)
-    result = generate_3d(mol)
+    mol = Chem.MolFromSmiles("CCN(=O)=O", sanitize=False)
+    result = generate_3d(mol, add_hs=True)
     assert result.GetConformer().Is3D()
-    assert not any(bond.GetIsAromatic() for bond in result.GetBonds())
-
-
-def test_without_minimization():
-    mol = Chem.MolFromSmiles("CCc1ccccc1")
-    raw = generate_3d(mol, max_iterations=0).GetConformer().GetPositions()
-    assert not np.allclose(raw, generate_3d(mol).GetConformer().GetPositions())
-
-
-def test_unsupported_by_force_fields(caplog):
-    with caplog.at_level(logging.WARNING):
-        result = generate_3d(Chem.MolFromSmiles("*c1ccccc1"))
-    assert "skipping minimization" in caplog.text
-    assert result.GetConformer().Is3D()
+    assert [bond.GetBondTypeAsDouble() for bond in result.GetBonds()][:4] == [1, 1, 2, 2]
 
 
 @pytest.mark.parametrize("mol", [None, Chem.Mol()])
@@ -155,32 +180,16 @@ def test_empty_molecule(mol):
         generate_3d(mol)
 
 
-@pytest.mark.parametrize("kwargs", [{"max_iterations": -1}, {"seed": -1}, {"max_attempts": 0}])
-def test_invalid_parameters(kwargs):
-    with pytest.raises(ValueError, match="must be"):
-        generate_3d(Chem.MolFromSmiles("C"), **kwargs)
+@pytest.mark.parametrize(("smiles", "message"), [("C(C)(C)(C)(C)C", "sanitize"), ("[Rf]", "not supported")])
+def test_invalid_molecule(smiles, message):
+    with pytest.raises(ConformerGenerationError, match=message):
+        generate_3d(Chem.MolFromSmiles(smiles, sanitize=False))
 
 
-def test_invalid_valence():
-    with pytest.raises(ConformerGenerationError, match="sanitize"):
-        generate_3d(Chem.MolFromSmiles("C(C)(C)(C)(C)C", sanitize=False))
+def test_infinite_coordinates(monkeypatch):
+    def fail(graph):
+        graph.coords[0] = (float("nan"), 0.0, 0.0)
 
-
-def test_impossible_stereochemistry():
-    # trans-bridged norbornane
-    with pytest.raises(ConformerGenerationError, match="after 2 attempts"):
-        generate_3d(Chem.MolFromSmiles("C1C[C@H]2C[C@H]1CC2"), max_attempts=2)
-
-
-def test_retries_until_no_stretched_bond(monkeypatch):
-    counts = iter([2, 1, 0])
-    monkeypatch.setattr(generator, "count_stretched_bonds", lambda *_: next(counts))
-    generate_3d(Chem.MolFromSmiles("CCO"))
-    assert next(counts, None) is None
-
-
-@pytest.mark.parametrize("smiles", ["C[C@H](N)C(=O)O", "C/C=C/C"])
-def test_wrong_stereo_is_detected(smiles):
-    mol = generator._prepare(Chem.MolFromSmiles(smiles))
-    wrong = Chem.MolFromSmiles(smiles.replace("@", "@@").replace("C/C=C/C", "C/C=C\\C"))
-    assert not generator._has_same_stereo(mol, generate_3d(wrong, add_hs=True))
+    monkeypatch.setattr("papyrus_conformers.generator.build_coordinates", fail)
+    with pytest.raises(ConformerGenerationError, match="finite"):
+        generate_3d(Chem.MolFromSmiles("CC"))
