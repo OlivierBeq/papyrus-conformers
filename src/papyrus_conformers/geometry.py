@@ -1,0 +1,346 @@
+# -*- coding: utf-8 -*-
+
+"""Superposition of points, and directions of the bonds around atoms."""
+
+import math
+from collections.abc import Callable
+
+from papyrus_conformers.elements import TEMPLATE
+from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, SP2, Graph
+
+EPSILON = 2.220446049250313e-16
+PI = 3.14159
+
+Point = tuple[float, float, float]
+
+# Rounded tetrahedral directions
+TETRAHEDRON = ((1.0, 0.0, 0.0), (-0.334, -0.471, 0.816), (-0.334, -0.471, -0.816), (-0.334, 0.945, 0.0))
+TRIGONAL = ((1.0, 0.0, 0.0), (-0.5, 0.866, 0.0), (-0.5, -0.866, 0.0))
+
+
+def add(a: Point, b: Point) -> Point:
+    """Add two vectors."""
+    return a[0] + b[0], a[1] + b[1], a[2] + b[2]
+
+
+def subtract(a: Point, b: Point) -> Point:
+    """Subtract a vector from another."""
+    return a[0] - b[0], a[1] - b[1], a[2] - b[2]
+
+
+def scale(a: Point, factor: float) -> Point:
+    """Multiply a vector by a number."""
+    return a[0] * factor, a[1] * factor, a[2] * factor
+
+
+def dot(a: Point, b: Point) -> float:
+    """Get the dot product of two vectors."""
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def cross(a: Point, b: Point) -> Point:
+    """Get the cross product of two vectors."""
+    return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
+
+
+def norm(a: Point) -> float:
+    """Get the length of a vector."""
+    return math.sqrt(dot(a, a))
+
+
+def normalize(a: Point) -> Point:
+    """Scale a vector to unit length, unless it is null."""
+    length = norm(a)
+    return scale(a, 1.0 / length) if length > EPSILON else a
+
+
+def distance(a: Point, b: Point) -> float:
+    """Get the distance between two points."""
+    return norm(subtract(a, b))
+
+
+def angle(a: Point, b: Point, c: Point) -> float:
+    """Get the angle at the second of three points, in degrees."""
+    u, v = normalize(subtract(a, b)), normalize(subtract(c, b))
+    return math.acos(min(max(dot(u, v), -1.0), 1.0)) * 180.0 / PI
+
+
+def dihedral(a: Point, b: Point, c: Point, d: Point) -> float:
+    """Get the signed dihedral angle between four points, in degrees."""
+    u, v, w = subtract(b, a), subtract(c, b), subtract(d, c)
+    first, second = cross(u, v), cross(v, w)
+    return math.atan2(norm(v) * dot(u, second), dot(first, second)) * 180.0 / PI
+
+
+def jacobi(a: list[list[float]], sweeps: int = 30) -> tuple[list[float], list[list[float]]]:
+    """Diagonalize a symmetric 4x4 matrix, sorting eigenvalues in ascending order.
+
+    The order of the rotations matters when eigenvalues are equal, i.e. when the superposition is not unique.
+    """
+    v = [[float(i == j) for j in range(4)] for i in range(4)]
+    d = [a[i][i] for i in range(4)]
+    for _ in range(sweeps):
+        off = sum(abs(a[i][j]) for j in range(1, 4) for i in range(j))
+        diagonal = sum(abs(value) for value in d)
+        if diagonal == 0.0 or off / diagonal <= 1e-12:
+            break
+        for j in range(1, 4):
+            for i in range(j):
+                b = a[i][j]
+                if abs(b) == 0.0:
+                    continue
+                gap = d[j] - d[i]
+                if abs(gap) + abs(b) <= abs(gap):
+                    t = b / gap
+                else:
+                    q = 0.5 * gap / b
+                    t = math.copysign(1.0 / (abs(q) + math.sqrt(1.0 + q * q)), q)
+                c = 1.0 / math.sqrt(t * t + 1.0)
+                s = t * c
+                a[i][j] = 0.0
+                for k in range(i):
+                    a[k][i], a[k][j] = c * a[k][i] - s * a[k][j], s * a[k][i] + c * a[k][j]
+                for k in range(i + 1, j):
+                    a[i][k], a[k][j] = c * a[i][k] - s * a[k][j], s * a[i][k] + c * a[k][j]
+                for k in range(j + 1, 4):
+                    a[i][k], a[j][k] = c * a[i][k] - s * a[j][k], s * a[i][k] + c * a[j][k]
+                for k in range(4):
+                    v[k][i], v[k][j] = c * v[k][i] - s * v[k][j], s * v[k][i] + c * v[k][j]
+                d[i], d[j] = (
+                    c * c * d[i] + s * s * d[j] - 2.0 * c * s * b,
+                    s * s * d[i] + c * c * d[j] + 2.0 * c * s * b,
+                )
+    for i in range(3):
+        lowest = i
+        for j in range(i + 1, 4):
+            if d[j] - d[lowest] < -1e-7:
+                lowest = j
+        if lowest != i:
+            d[i], d[lowest] = d[lowest], d[i]
+            for row in v:
+                row[i], row[lowest] = row[lowest], row[i]
+    return d, v
+
+
+def superpose(
+    reference: list[Point], moving: list[Point], points: list[Point], weights: list[float] | None = None,
+) -> tuple[list[Point], float]:
+    """Move points with the transformation superposing a set of points onto a reference.
+
+    :param reference: positions to superpose onto
+    :param moving: positions to superpose, matching those of the reference
+    :param points: positions to transform
+    :param weights: weights of the pairs of positions
+    :return: the transformed points and the root-mean-square deviation of the superposition
+    """
+    if len(reference) == 1:
+        shift = subtract(reference[0], moving[0])
+        return [add(point, shift) for point in points], 0.0
+    weights = weights or [1.0] * len(reference)
+    total = sum(weights)
+    # Centers are weighted by the square roots of the weights
+    roots = [math.sqrt(weight) for weight in weights]
+    center_r = scale(_weighted_sum(reference, roots), 1.0 / sum(roots))
+    center_m = scale(_weighted_sum(moving, roots), 1.0 / sum(roots))
+    m = [[0.0] * 3 for _ in range(3)]
+    for r, p, w in zip(reference, moving, weights, strict=True):
+        r, p = subtract(r, center_r), subtract(p, center_m)
+        for i in range(3):
+            for j in range(3):
+                m[i][j] += p[i] * r[j] * w
+    (xx, xy, xz), (yx, yy, yz), (zx, zy, zz) = m
+    a = [[0.0] * 4 for _ in range(4)]
+    a[0][0] = xx + yy + zz
+    a[0][1] = zy - yz
+    a[1][1] = xx - yy - zz
+    a[0][2] = xz - zx
+    a[1][2] = xy + yx
+    a[2][2] = yy - zz - xx
+    a[0][3] = yx - xy
+    a[1][3] = zx + xz
+    a[2][3] = yz + zy
+    a[3][3] = zz - xx - yy
+    _, vectors = jacobi(a)
+    q0, q1, q2, q3 = (vectors[i][3] for i in range(4))
+    rotation = (
+        (q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3, 2.0 * (q1 * q2 + q0 * q3), 2.0 * (q1 * q3 - q0 * q2)),
+        (2.0 * (q1 * q2 - q0 * q3), q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3, 2.0 * (q2 * q3 + q0 * q1)),
+        (2.0 * (q1 * q3 + q0 * q2), 2.0 * (q2 * q3 - q0 * q1), q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3),
+    )
+
+    def transform(point: Point) -> Point:
+        shifted = subtract(point, center_m)
+        return add((dot(rotation[0], shifted), dot(rotation[1], shifted), dot(rotation[2], shifted)), center_r)
+
+    deviation = sum(
+        w * distance(r, transform(p)) ** 2 for r, p, w in zip(reference, moving, weights, strict=True)
+    )
+    return [transform(point) for point in points], math.sqrt(deviation / total)
+
+
+def _weighted_sum(points: list[Point], weights: list[float]) -> Point:
+    x = y = z = 0.0
+    for point, weight in zip(points, weights, strict=True):
+        x += point[0] * weight
+        y += point[1] * weight
+        z += point[2] * weight
+    return x, y, z
+
+
+def tetrahedral_code(points: list[Point], center: Point) -> int:
+    """Get the stereo code of an atom from the positions of its neighbors, in the order of its bonds."""
+    if len(points) not in (3, 4):
+        return NO_STEREO
+    v = [subtract(point, center) for point in points]
+    if len(v) == 3:
+        v.append(scale(add(add(v[0], v[1]), v[2]), -1.0))
+    normal = cross(subtract(v[0], v[1]), subtract(v[2], v[1]))
+    volume = dot(subtract(v[3], v[1]), normal)
+    size = dot(normal, normal)
+    if size < EPSILON or volume * volume / size < 1e-5:
+        return EITHER
+    return FIRST if volume < 0 else SECOND
+
+
+def double_bond_code(first: Point, start: Point, end: Point, second: Point) -> int:
+    """Get the stereo code of a double bond from the positions of a neighbor of each end: 2 for cis, 3 for trans."""
+    axis = subtract(end, start)
+    size = dot(axis, axis)
+    if size < EPSILON:
+        return EITHER
+    value = dot(cross(subtract(first, start), axis), cross(scale(axis, -1.0), subtract(second, end))) / (size * size)
+    if abs(value) < 1e-4:
+        return EITHER
+    return FIRST if value > 0 else SECOND
+
+
+def valence_vectors(
+    graph: Graph,
+    atom: int,
+    length: float = 1.5,
+    skip_hydrogens: bool = True,
+    skip_templates: bool = True,
+    bulk: Callable[[int], int] | None = None,
+) -> list[Point]:
+    """Get ideal positions for the neighbors of an atom that are not placed yet.
+
+    :param graph: molecule
+    :param atom: atom to get the positions around
+    :param length: length of the bonds
+    :param skip_hydrogens: should hydrogens be considered as not placed
+    :param skip_templates: should placeholders be considered as not placed
+    :param bulk: function ranking the bulk of the neighbors, the bulkiest being placed trans
+    """
+    placed, missing = [], []
+    for nbr in graph.neighbors(atom):
+        skip = (skip_hydrogens and graph.is_hydrogen(nbr)) or (skip_templates and graph.number[nbr] == TEMPLATE)
+        (missing if skip else placed).append(nbr)
+    hybrid = graph.hybrid[atom]
+    if graph.number[atom] == 7 and 0 < graph.degree(atom) - graph.hydrogens(atom) < 3 and graph.charge[atom] <= 0:
+        if any(graph.hybrid[nbr] == SP2 for nbr in graph.neighbors(atom)):
+            hybrid = SP2
+    if hybrid == SP and len(placed) < 2:
+        return _linear_vectors(graph, atom, placed, length)
+    if hybrid in (SP, SP2):
+        return _trigonal_vectors(graph, atom, placed, missing, length, bulk)
+    return _tetrahedral_vectors(graph, atom, placed, length)
+
+
+def _fit_directions(
+    center: Point, targets: list[Point], template: list[Point], directions: list[Point], length: float,
+) -> list[Point]:
+    """Superpose a template around an atom and transform the remaining directions with it."""
+    points = [scale(direction, length) for direction in directions]
+    return superpose([center, *targets], [(0.0, 0.0, 0.0), *template], points)[0]
+
+
+def _tetrahedral_vectors(graph: Graph, atom: int, placed: list[int], length: float) -> list[Point]:
+    coords, center = graph.coords, graph.coords[atom]
+    if not placed:
+        return [add(center, scale(direction, length)) for direction in TETRAHEDRON]
+    if len(placed) == 1:
+        first = placed[0]
+        d1 = distance(center, coords[first])
+        targets, template = [coords[first]], [scale(TETRAHEDRON[0], d1)]
+        second = _second_shell(graph, atom, first)
+        if second is not None:
+            d2 = distance(coords[first], coords[second])
+            targets.append(coords[second])
+            template.append((d1 + 0.334 * d2, -0.945 * d2, 0.0))
+        vectors = _fit_directions(center, targets, template, list(TETRAHEDRON[1:]), length)
+    elif len(placed) == 2:
+        targets = [coords[nbr] for nbr in placed]
+        template = [scale(TETRAHEDRON[i], distance(center, targets[i])) for i in range(2)]
+        vectors = _fit_directions(center, targets, template, list(TETRAHEDRON[2:]), length)
+        if graph.stereo[atom] not in (FIRST, SECOND):
+            _sort_by_equatorial(graph, atom, placed, vectors)
+    elif len(placed) == 3:
+        total = (0.0, 0.0, 0.0)
+        for nbr in placed:
+            total = add(total, normalize(subtract(center, coords[nbr])))
+        vectors = [add(center, scale(normalize(total), length))]
+    else:
+        return []
+    if graph.stereo[atom] in (FIRST, SECOND) and len(vectors) > 1:
+        # New atoms come last, whatever the order of the bonds
+        points = [coords[nbr] for nbr in placed] + vectors
+        code = tetrahedral_code(points, center)
+        if code in (FIRST, SECOND) and code != graph.stereo[atom]:
+            vectors[0], vectors[1] = vectors[1], vectors[0]
+    return vectors
+
+
+def _second_shell(graph: Graph, atom: int, neighbor: int) -> int | None:
+    """Get the first other neighbor of a neighbor of an atom, None if the latter is linear."""
+    if graph.hybrid[neighbor] == SP:
+        return None
+    return next((nbr for nbr in graph.neighbors(neighbor) if nbr != atom), None)
+
+
+def _sort_by_equatorial(graph: Graph, atom: int, placed: list[int], vectors: list[Point]) -> None:
+    """Put the most equatorial of two positions first."""
+    others = (nbr for nbr in graph.neighbors(placed[1]) if nbr != atom and graph.number[nbr] != TEMPLATE)
+    second = next(others, None)
+    if second is None:
+        return
+    coords = graph.coords
+    scores = [abs(dihedral(vector, coords[atom], coords[placed[1]], coords[second])) for vector in vectors]
+    if scores[1] > scores[0]:
+        vectors.reverse()
+
+
+def _trigonal_vectors(
+    graph: Graph,
+    atom: int,
+    placed: list[int],
+    missing: list[int],
+    length: float,
+    bulk: Callable[[int], int] | None = None,
+) -> list[Point]:
+    coords, center = graph.coords, graph.coords[atom]
+    if not placed:
+        return [add(center, scale(direction, length)) for direction in TRIGONAL]
+    if len(placed) == 1:
+        first = placed[0]
+        d1 = distance(center, coords[first])
+        targets, template = [coords[first]], [(d1, 0.0, 0.0)]
+        second = _second_shell(graph, atom, first) if 2 <= graph.degree(first) <= 3 else None
+        if second is not None:
+            d2 = distance(coords[first], coords[second])
+            targets.append(coords[second])
+            template.append((d1 + 0.5 * d2, 0.866 * d2, 0.0))
+        vectors = _fit_directions(center, targets, template, list(TRIGONAL[1:]), length)
+        if bulk and second is not None and len(missing) > 1 and bulk(missing[1]) < bulk(missing[0]):
+            vectors.reverse()
+        return vectors
+    if len(placed) == 2:
+        total = add(*(normalize(subtract(center, coords[nbr])) for nbr in placed))
+        return [add(center, scale(normalize(total), length))]
+    return []
+
+
+def _linear_vectors(graph: Graph, atom: int, placed: list[int], length: float) -> list[Point]:
+    center = graph.coords[atom]
+    if not placed:
+        return [add(center, (1.0, 0.0, 0.0))]
+    return [add(center, scale(normalize(subtract(center, graph.coords[placed[0]])), length))]

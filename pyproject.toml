@@ -29,6 +29,7 @@ classifiers = [
 ]
 keywords = ["cheminformatics", "conformer", "3D coordinates", "rdkit", "papyrus"]
 dependencies = [
+    "numba",
     "numpy",
     "rdkit>=2025.3.3",
 ]

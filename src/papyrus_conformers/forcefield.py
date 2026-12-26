@@ -1,0 +1,200 @@
+# -*- coding: utf-8 -*-
+
+"""Force field used to clean up structures."""
+
+from itertools import combinations
+
+import numpy as np
+
+from papyrus_conformers import kernels
+from papyrus_conformers.elements import covalent_radius, vdw_radius
+from papyrus_conformers.graph import SP, SP2, SP3, Graph
+from papyrus_conformers.rng import SubtractiveRandom
+
+JITTER_SEED = 13579
+TOLERANCE = 1e-4
+
+HYBRID_SCALE = {SP3: 1.0, SP2: 0.95, SP: 0.9}
+
+
+class ForceField:
+    """Energy terms of a molecule.
+
+    Hydrogens of carbons that are not stereocenters are left out.
+    """
+
+    def __init__(self, graph: Graph) -> None:
+        """Create the terms of a molecule."""
+        self.graph = graph
+        self.radii = np.array([nonbonded_radius(graph, atom) for atom in range(len(graph))], dtype=np.float64)
+        self.flags = np.zeros((len(graph), len(graph)), dtype=np.uint8)
+        self._create_terms([is_skipped(graph, atom) for atom in range(len(graph))])
+
+    def restrict(self, atoms: set[int]) -> None:
+        """Move only some atoms, any hydrogen included, whose terms are added to the existing ones."""
+        existing = self.bonds, self.angles, self.torsions
+        self._create_terms([atom not in atoms for atom in range(len(self.graph))])
+        self.bonds, self.angles, self.torsions = (
+            tuple(np.concatenate(arrays) for arrays in zip(old, new, strict=True))
+            for old, new in zip(existing, (self.bonds, self.angles, self.torsions), strict=True)
+        )
+
+    def _create_terms(self, skipped: list[bool]) -> None:
+        self.skipped = skipped
+        self.active = np.array([i for i, skip in enumerate(skipped) if not skip], dtype=np.int64)
+        self._neighbors = [
+            [nbr for nbr in self.graph.neighbors(atom) if not skipped[nbr]] for atom in range(len(self.graph))
+        ]
+        self.bonds = self._bond_terms()
+        self.angles = self._angle_terms()
+        self.torsions = self._torsion_terms()
+
+    def _flag(self, first: int, second: int, value: int) -> None:
+        self.flags[first, second] |= value
+        self.flags[second, first] |= value
+
+    def _bond_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        graph, atoms, lengths, constants = self.graph, [], [], []
+        for bond, (first, second) in enumerate(graph.ends):
+            if self.skipped[first] or self.skipped[second]:
+                continue
+            length = sum(
+                covalent_radius(graph.number[atom]) * HYBRID_SCALE[graph.hybrid[atom]] for atom in (first, second)
+            )
+            constant = 100.0
+            if graph.aromatic[bond]:
+                length, constant = length * 0.95, 500.0
+            elif graph.order[bond] == 2:
+                length, constant = length * 0.91, 300.0
+            elif graph.order[bond] == 3:
+                length, constant = length * 0.87, 600.0
+            atoms.append((first, second))
+            lengths.append(length)
+            constants.append(constant)
+            self._flag(first, second, 1)
+        return _terms(atoms, 2, lengths, constants)
+
+    def _angle_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        graph, atoms, angles, constants = self.graph, [], [], []
+        for center in self.active.tolist():
+            hybrid = SP2 if graph.is_amide_nitrogen(center) else graph.hybrid[center]
+            for first, second in combinations(self._neighbors[center], 2):
+                angle, constant = 109.5, 60.0
+                if hybrid == SP3:
+                    if graph.bond_between(first, second) >= 0:
+                        angle = 80.0
+                    elif (set(graph.neighbors(first)) & set(graph.neighbors(second))) - {center}:
+                        angle = 100.0
+                elif hybrid == SP2:
+                    angle, constant = 120.0, 70.0
+                    if (
+                        graph.hybrid[first] == graph.hybrid[second] == SP2
+                        and graph.degree(center) == 2
+                        and all(graph.order[bond] == 2 for bond in graph.bonds[center])
+                    ):
+                        angle = 180.0
+                elif hybrid == SP:
+                    angle, constant = 180.0, 80.0
+                atoms.append((first, center, second))
+                angles.append(angle * kernels.PI / 180.0)
+                constants.append(constant)
+                self._flag(first, second, 2)
+        return _terms(atoms, 3, angles, constants)
+
+    def _torsion_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        graph, atoms, periods, constants = self.graph, [], [], []
+        for first in self.active.tolist():
+            for second in self._neighbors[first]:
+                for third in self._neighbors[second]:
+                    if third == first or third < second:
+                        continue
+                    for fourth in self._neighbors[third]:
+                        if fourth in (first, second):
+                            continue
+                        period, constant = self._torsion_parameters(second, third)
+                        atoms.append((first, second, third, fourth))
+                        periods.append(period)
+                        constants.append(constant)
+                        self._flag(first, fourth, 4)
+        for center in self.active.tolist():
+            if graph.hybrid[center] == SP2 and graph.degree(center) == 3 and len(self._neighbors[center]) == 3:
+                atoms.append((center, *self._neighbors[center]))
+                periods.append(0)
+                constants.append(40.0)
+        arrays = _terms(atoms, 4, periods, constants)
+        return arrays[0], arrays[1].astype(np.int64), arrays[2]
+
+    def _torsion_parameters(self, first: int, second: int) -> tuple[int, float]:
+        """Get the period and the constant of the torsions around a bond."""
+        graph = self.graph
+        hybrids = graph.hybrid[first], graph.hybrid[second]
+        if hybrids == (SP3, SP3):
+            period, constant = 3, 1.0
+        elif hybrids == (SP2, SP2):
+            # Including the single bonds of aromatic rings
+            single = graph.order[graph.bond_between(first, second)] == 1
+            period, constant = -2, 2.0 if single else 15.0
+        elif set(hybrids) == {SP2, SP3}:
+            hetero = (graph.number[first] in (7, 8) and hybrids[1] == SP2) or (
+                graph.number[second] in (7, 8) and hybrids[0] == SP2
+            )
+            period, constant = -2, 10.0 if hetero else 0.2
+        else:
+            period, constant = 3, 0.5
+        # Both corrections use the hydrogens of the first atom
+        for atom in (first, second):
+            if graph.number[atom] == 6:
+                constant += 0.275 * graph.hydrogens(first)
+        return period, constant
+
+    def nonbonded_energy(self) -> float:
+        """Compute the energy between non-bonded atoms."""
+        x = np.array(self.graph.coords, dtype=np.float64)
+        return kernels.nonbonded_energy(x, self.active, self.radii, self.flags, np.zeros_like(x))
+
+    def minimize(self, max_iterations: int, jitter: bool = True) -> int:
+        """Minimize the energy and get the number of iterations.
+
+        :param max_iterations: maximum number of steps
+        :param jitter: should atoms be slightly moved first to break the symmetry
+        """
+        graph = self.graph
+        x = np.array(graph.coords, dtype=np.float64).reshape(-1, 3)
+        if jitter:
+            random = SubtractiveRandom(JITTER_SEED)
+            for atom in self.active.tolist():
+                for axis in range(3):
+                    x[atom, axis] += random.uniform(-0.0005, 0.0005)
+        iterations = kernels.descend(
+            x, self.active, self.bonds, self.angles, self.torsions, self.radii, self.flags, max_iterations, TOLERANCE,
+        )
+        for atom in self.active.tolist():
+            graph.coords[atom] = tuple(x[atom].tolist())
+        return iterations
+
+
+def _terms(atoms: list, size: int, first: list, second: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Convert terms to arrays."""
+    return (
+        np.array(atoms, dtype=np.int64).reshape(-1, size),
+        np.array(first, dtype=np.float64),
+        np.array(second, dtype=np.float64),
+    )
+
+
+def is_skipped(graph: Graph, atom: int) -> bool:
+    """Tell if an atom is a hydrogen left out of the force field."""
+    if not graph.is_hydrogen(atom) or graph.degree(atom) != 1:
+        return False
+    neighbor = graph.neighbors(atom)[0]
+    return graph.number[neighbor] == 6 and graph.stereo[neighbor] == 0
+
+
+def nonbonded_radius(graph: Graph, atom: int) -> float:
+    """Get the van der Waals radius of an atom in the force field."""
+    number, scale = graph.number[atom], HYBRID_SCALE[graph.hybrid[atom]]
+    if number == 6:
+        return scale * 1.9 + 0.08 * graph.hydrogens(atom)
+    if number in (7, 8, 16):
+        return scale * {7: 1.6, 8: 1.5, 16: 1.85}[number]
+    return {1: 1.1, 9: 1.6, 15: 1.9, 17: 1.8, 35: 2.0}.get(number) or vdw_radius(number)
