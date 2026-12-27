@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
 
+import math
+from importlib.metadata import PackageNotFoundError
+
 import numpy as np
 import pytest
 from rdkit import Chem
+from rdkit.Chem import AllChem
 
-from papyrus_conformers import kernels
+from papyrus_conformers import kernels, trigonometry
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.forcefield import ForceField
@@ -73,6 +77,36 @@ def test_codes_of_flat_atoms():
     assert tetrahedral_code([x, y, (-1.0, -1.0, 0.0)], origin) == EITHER
     assert double_bond_code(y, origin, origin, x) == EITHER
     assert double_bond_code((-1.0, 0.0, 0.0), origin, x, (2.0, 0.0, 0.0)) == EITHER
+
+
+@pytest.mark.parametrize(("smiles", "bond", "drawn"), [("CC(C)=NC", 2, True), ("CS(N)(=O)=NC", 3, False)])
+def test_drawn_double_bonds(smiles, bond, drawn):
+    mol = Chem.MolFromSmiles(smiles)
+    AllChem.Compute2DCoords(mol)
+    assert convert(mol).order[bond] == 2
+    assert (convert(mol).bond_stereo[bond] in (FIRST, SECOND)) == drawn
+
+
+@pytest.mark.parametrize("x", [0.01, 0.5, 1.0, 2.0, 3.0, 3.1])
+def test_trigonometry(x):
+    sine, arccosine = pytest.approx(math.sin(x), rel=1e-15), pytest.approx(math.acos(x / 4), rel=1e-15)
+    assert trigonometry.cos_sin(x) == (pytest.approx(math.cos(x), rel=1e-15), sine)
+    assert (trigonometry.sine(x), trigonometry.arccosine(x / 4)) == (sine, arccosine)
+    for compiled in (True, False):
+        functions = trigonometry.rounded_sine, trigonometry.rounded_arccosine
+        first, second = functions if compiled else (function.py_func for function in functions)
+        assert (first(x), second(x / 4)) == (sine, arccosine)
+
+
+def test_missing_intel_library(monkeypatch):
+    def files(name):
+        raise PackageNotFoundError(name)
+
+    monkeypatch.setattr(trigonometry, "files", files)
+    assert trigonometry.load_intel() is None
+    monkeypatch.setattr(trigonometry, "INTEL", None)
+    name = "papyrus_conformers_test"
+    assert trigonometry._register(name, "sin", trigonometry._sine_callback).symbol == name
 
 
 def test_random_numbers():

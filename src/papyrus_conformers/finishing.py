@@ -4,7 +4,7 @@
 
 from papyrus_conformers.builder import atom_code, check_bond_stereo, ideal_length
 from papyrus_conformers.forcefield import ForceField
-from papyrus_conformers.geometry import add, normalize, scale, subtract, valence_vectors
+from papyrus_conformers.geometry import add, norm, normalize, scale, subtract, valence_vectors
 from papyrus_conformers.graph import FIRST, NO_STEREO, SECOND, Graph
 
 BUMP_ENERGY = 100.0
@@ -20,7 +20,7 @@ def finish(graph: Graph, ring_sizes: list[int]) -> None:
     :param graph: molecule, whose heavy atoms have been placed
     :param ring_sizes: size of the smallest ring of each bond, 0 if it is acyclic
     """
-    place_hydrogens(graph)
+    place_hydrogens(graph, ring_sizes)
     iterations = BUMP_ITERATIONS if relieve_bumps(graph) else ITERATIONS
     check_bond_stereo(graph, graph, ring_sizes)
     if not check_atom_stereo(graph, iterations):
@@ -30,17 +30,22 @@ def finish(graph: Graph, ring_sizes: list[int]) -> None:
     update_carbon_hydrogens(graph)
 
 
-def place_hydrogens(graph: Graph) -> None:
+def place_hydrogens(graph: Graph, ring_sizes: list[int]) -> None:
     """Place hydrogens along the free directions around their neighbors."""
+
+    def bulk(atom: int) -> int:
+        return 10 * graph.degree(atom) + sum(ring_sizes[bond] > 0 for bond in graph.bonds[atom])
+
     for atom in range(len(graph)):
         hydrogens = [nbr for nbr in graph.neighbors(atom) if graph.is_hydrogen(nbr)]
         if not hydrogens or graph.is_hydrogen(atom):
             continue
-        vectors = valence_vectors(graph, atom)
+        vectors = valence_vectors(graph, atom, bulk=bulk)
         center = graph.coords[atom]
         for i, hydrogen in enumerate(hydrogens if vectors else []):
-            direction = normalize(subtract(vectors[min(i, len(vectors) - 1)], center))
-            graph.coords[hydrogen] = add(center, scale(direction, ideal_length(graph, atom, hydrogen)))
+            direction = subtract(vectors[min(i, len(vectors) - 1)], center)
+            factor = ideal_length(graph, atom, hydrogen) / norm(direction)
+            graph.coords[hydrogen] = add(center, scale(direction, factor))
 
 
 def update_carbon_hydrogens(graph: Graph) -> None:
@@ -80,7 +85,7 @@ def check_atom_stereo(graph: Graph, iterations: int) -> bool:
 
 
 def _is_wrong(graph: Graph, atom: int) -> bool:
-    return graph.stereo[atom] in (FIRST, SECOND) and atom_code(graph, atom) == 5 - graph.stereo[atom]
+    return graph.stereo[atom] in (FIRST, SECOND) and atom_code(graph, atom) != graph.stereo[atom]
 
 
 def invert_center(graph: Graph, atom: int) -> None:

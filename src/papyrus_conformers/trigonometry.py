@@ -1,0 +1,145 @@
+# -*- coding: utf-8 -*-
+
+"""Trigonometry, as the last bit of angles changes the coordinates of flexible rings."""
+
+import ctypes
+import math
+from decimal import Decimal, localcontext
+from importlib.metadata import PackageNotFoundError, files
+
+import llvmlite.binding
+import numba
+import numpy as np
+
+INTEL_PACKAGE = "intel-cmplr-lib-rt"
+INTEL_LIBRARIES = "libmmd.dll", "libimf.so"
+STEPS = 64
+SPLITTER = 134217729.0
+SIGNATURE = numba.float64(numba.float64)
+
+
+def _series(angle: Decimal, start: int) -> Decimal:
+    """Sum the Taylor series of the cosine (starting at 0) or sine (starting at 1)."""
+    term = value = angle if start else Decimal(1)
+    n = start
+    while abs(term) > Decimal(10) ** -45:
+        term = -term * angle * angle / ((n + 1) * (n + 2))
+        n += 2
+        value += term
+    return value
+
+
+def cos_sin(angle: float) -> tuple[float, float]:
+    """Get the correctly rounded cosine and sine of an angle."""
+    with localcontext() as context:
+        context.prec = 50
+        return float(_series(Decimal(angle), 0)), float(_series(Decimal(angle), 1))
+
+
+def _table() -> np.ndarray:
+    """Tabulate the cosine and sine of multiples of 1/64 up to pi, each as the sum of two numbers."""
+    rows = []
+    with localcontext() as context:
+        context.prec = 50
+        for k in range(math.ceil(math.pi * STEPS) + 1):
+            values = [_series(Decimal(k) / STEPS, start) for start in (0, 1)]
+            rows.append([part for value in values for part in (float(value), float(value - Decimal(float(value))))])
+    return np.array(rows)
+
+
+TABLE = _table()
+
+
+@numba.njit(cache=True)
+def _product(a, b):
+    """Multiply two numbers and get the rounding error."""
+    p = a * b
+    t = SPLITTER * a
+    ah = t - (t - a)
+    al = a - ah
+    t = SPLITTER * b
+    bh = t - (t - b)
+    bl = b - bh
+    return p, ((ah * bh - p) + ah * bl + al * bh) + al * bl
+
+
+@numba.njit(cache=True)
+def _add(a, b):
+    """Add two numbers and get the rounding error."""
+    s = a + b
+    t = s - a
+    return s, (a - (s - t)) + (b - t)
+
+
+@numba.njit(cache=True)
+def _reduce(x):
+    """Get the closest tabulated angle and small terms of the series around it."""
+    k = int(x * STEPS + 0.5)
+    r = x - k / STEPS
+    r2 = r * r
+    return k, r, r2 * (-0.5 + r2 * (1.0 / 24.0 - r2 / 720.0)), r * r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 - r2 / 5040.0))
+
+
+@numba.njit(cache=True)
+def rounded_sine(x):
+    """Get the correctly rounded sine of an angle between 0 and pi."""
+    if x < 0.05 or x > 3.09:
+        return math.sin(x)
+    k, r, dc, ds = _reduce(x)
+    c, cl, s, sl = TABLE[k]
+    p, e = _product(c, r)
+    h, f = _add(s, p)
+    return h + (f + (e + sl + cl * r + s * dc + c * ds))
+
+
+@numba.njit(cache=True)
+def rounded_arccosine(x):
+    """Get the correctly rounded angle between 0 and pi of a cosine."""
+    y = math.acos(x)
+    if y < 0.05 or y > 3.09:
+        return y
+    k, r, dc, ds = _reduce(y)
+    c, cl, s, sl = TABLE[k]
+    p, e = _product(-s, r)
+    h, f = _add(c, -x)
+    h, g = _add(h, p)
+    return y + (h + (f + g + e + cl - sl * r + c * dc - s * ds)) / math.sin(y)
+
+
+_sine_callback = numba.cfunc(SIGNATURE, cache=True)(rounded_sine.py_func)
+_arccosine_callback = numba.cfunc(SIGNATURE, cache=True)(rounded_arccosine.py_func)
+
+
+def load_intel() -> ctypes.CDLL | None:
+    """Load the maths library of Intel, None if it is not installed."""
+    try:
+        paths = [path for path in files(INTEL_PACKAGE) or [] if path.name in INTEL_LIBRARIES]
+        return ctypes.CDLL(str(paths[0].locate().resolve())) if paths else None
+    except (PackageNotFoundError, OSError):
+        return None
+
+
+INTEL = load_intel()
+
+
+def _register(name: str, function: str, callback) -> numba.types.ExternalFunction:
+    """Give a fixed name to a function, so that compiled code can be cached whichever library is used."""
+    address = callback.address if INTEL is None else ctypes.cast(getattr(INTEL, function), ctypes.c_void_p).value
+    llvmlite.binding.add_symbol(name, address)
+    return numba.types.ExternalFunction(name, SIGNATURE)
+
+
+_sine = _register("papyrus_conformers_sine", "sin", _sine_callback)
+_arccosine = _register("papyrus_conformers_arccosine", "acos", _arccosine_callback)
+
+
+@numba.njit(cache=True)
+def sine(x):
+    """Get the sine of an angle between 0 and pi."""
+    return _sine(x)
+
+
+@numba.njit(cache=True)
+def arccosine(x):
+    """Get the angle between 0 and pi of a cosine."""
+    return _arccosine(x)

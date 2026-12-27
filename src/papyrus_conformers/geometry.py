@@ -54,6 +54,20 @@ def normalize(a: Point) -> Point:
     return scale(a, 1.0 / length) if length > EPSILON else a
 
 
+def set_length(a: Point, length: float = 1.0) -> Point:
+    """Give a length to a vector, the order of squares changing the last digits."""
+    x, y, z = a
+    size = math.sqrt(y * y + z * z + x * x)
+    return scale(a, length / size) if size > EPSILON else a
+
+
+def _normalize_last(a: Point) -> Point:
+    """Normalize a vector, adding the square of its last component first."""
+    x, y, z = a
+    length = math.sqrt(z * z + x * x + y * y)
+    return scale(a, 1.0 / length) if length > EPSILON else a
+
+
 def distance(a: Point, b: Point) -> float:
     """Get the distance between two points."""
     return norm(subtract(a, b))
@@ -80,8 +94,12 @@ def jacobi(a: list[list[float]], sweeps: int = 30) -> tuple[list[float], list[li
     v = [[float(i == j) for j in range(4)] for i in range(4)]
     d = [a[i][i] for i in range(4)]
     for _ in range(sweeps):
-        off = sum(abs(a[i][j]) for j in range(1, 4) for i in range(j))
-        diagonal = sum(abs(value) for value in d)
+        # Recent versions of Python correct the rounding errors of sum
+        off = diagonal = 0.0
+        for j in range(4):
+            diagonal += abs(d[j])
+            for i in range(j):
+                off += abs(a[i][j])
         if diagonal == 0.0 or off / diagonal <= 1e-12:
             break
         for j in range(1, 4):
@@ -94,7 +112,8 @@ def jacobi(a: list[list[float]], sweeps: int = 30) -> tuple[list[float], list[li
                     t = b / gap
                 else:
                     q = 0.5 * gap / b
-                    t = math.copysign(1.0 / (abs(q) + math.sqrt(1.0 + q * q)), q)
+                    t = 1.0 / (abs(q) + math.sqrt(1.0 + q * q))
+                    t = -t if q < 0 else t
                 c = 1.0 / math.sqrt(t * t + 1.0)
                 s = t * c
                 a[i][j] = 0.0
@@ -107,8 +126,8 @@ def jacobi(a: list[list[float]], sweeps: int = 30) -> tuple[list[float], list[li
                 for k in range(4):
                     v[k][i], v[k][j] = c * v[k][i] - s * v[k][j], s * v[k][i] + c * v[k][j]
                 d[i], d[j] = (
-                    c * c * d[i] + s * s * d[j] - 2.0 * c * s * b,
-                    s * s * d[i] + c * c * d[j] + 2.0 * c * s * b,
+                    (d[j] * s - b * (c + c)) * s + d[i] * c * c,
+                    (s * d[i] + b * (c + c)) * s + c * d[j] * c,
                 )
     for i in range(3):
         lowest = i
@@ -137,17 +156,15 @@ def superpose(
         shift = subtract(reference[0], moving[0])
         return [add(point, shift) for point in points], 0.0
     weights = weights or [1.0] * len(reference)
-    total = sum(weights)
     # Centers are weighted by the square roots of the weights
     roots = [math.sqrt(weight) for weight in weights]
-    center_r = scale(_weighted_sum(reference, roots), 1.0 / sum(roots))
-    center_m = scale(_weighted_sum(moving, roots), 1.0 / sum(roots))
+    center_r, center_m = _weighted_center(reference, roots), _weighted_center(moving, roots)
     m = [[0.0] * 3 for _ in range(3)]
     for r, p, w in zip(reference, moving, weights, strict=True):
         r, p = subtract(r, center_r), subtract(p, center_m)
         for i in range(3):
             for j in range(3):
-                m[i][j] += p[i] * r[j] * w
+                m[i][j] += w * p[i] * r[j]
     (xx, xy, xz), (yx, yy, yz), (zx, zy, zz) = m
     a = [[0.0] * 4 for _ in range(4)]
     a[0][0] = xx + yy + zz
@@ -155,7 +172,7 @@ def superpose(
     a[1][1] = xx - yy - zz
     a[0][2] = xz - zx
     a[1][2] = xy + yx
-    a[2][2] = yy - zz - xx
+    a[2][2] = -(xx - yy + zz)
     a[0][3] = yx - xy
     a[1][3] = zx + xz
     a[2][3] = yz + zy
@@ -172,19 +189,22 @@ def superpose(
         shifted = subtract(point, center_m)
         return add((dot(rotation[0], shifted), dot(rotation[1], shifted), dot(rotation[2], shifted)), center_r)
 
-    deviation = sum(
-        w * distance(r, transform(p)) ** 2 for r, p, w in zip(reference, moving, weights, strict=True)
-    )
-    return [transform(point) for point in points], math.sqrt(deviation / total)
+    deviation = 0.0
+    for r, p in zip(reference, moving, strict=True):
+        r, p = subtract(r, center_r), subtract(p, center_m)
+        dx, dy, dz = subtract(r, tuple(dot(row, p) for row in rotation))
+        deviation = deviation + dx * dx + dy * dy + dz * dz
+    return [transform(point) for point in points], math.sqrt(deviation / len(reference))
 
 
-def _weighted_sum(points: list[Point], weights: list[float]) -> Point:
+def _weighted_center(points: list[Point], weights: list[float]) -> Point:
     x = y = z = 0.0
     for point, weight in zip(points, weights, strict=True):
         x += point[0] * weight
         y += point[1] * weight
         z += point[2] * weight
-    return x, y, z
+    total = sum(weights)
+    return x / total, y / total, z / total
 
 
 def tetrahedral_code(points: list[Point], center: Point) -> int:
@@ -236,8 +256,9 @@ def valence_vectors(
         skip = (skip_hydrogens and graph.is_hydrogen(nbr)) or (skip_templates and graph.number[nbr] == TEMPLATE)
         (missing if skip else placed).append(nbr)
     hybrid = graph.hybrid[atom]
-    if graph.number[atom] == 7 and 0 < graph.degree(atom) - graph.hydrogens(atom) < 3 and graph.charge[atom] <= 0:
-        if any(graph.hybrid[nbr] == SP2 for nbr in graph.neighbors(atom)):
+    if graph.number[atom] == 7 and graph.degree(atom) < 4 and graph.charge[atom] <= 0:
+        heavy = graph.degree(atom) - graph.hydrogens(atom)
+        if heavy < 3 and any(graph.hybrid[nbr] == SP2 for nbr in graph.neighbors(atom)):
             hybrid = SP2
     if hybrid == SP and len(placed) < 2:
         return _linear_vectors(graph, atom, placed, length)
@@ -277,15 +298,14 @@ def _tetrahedral_vectors(graph: Graph, atom: int, placed: list[int], length: flo
     elif len(placed) == 3:
         total = (0.0, 0.0, 0.0)
         for nbr in placed:
-            total = add(total, normalize(subtract(center, coords[nbr])))
-        vectors = [add(center, scale(normalize(total), length))]
+            total = add(total, set_length(subtract(center, coords[nbr])))
+        vectors = [add(center, scale(set_length(total), length))]
     else:
         return []
     if graph.stereo[atom] in (FIRST, SECOND) and len(vectors) > 1:
         # New atoms come last, whatever the order of the bonds
         points = [coords[nbr] for nbr in placed] + vectors
-        code = tetrahedral_code(points, center)
-        if code in (FIRST, SECOND) and code != graph.stereo[atom]:
+        if tetrahedral_code(points, center) != graph.stereo[atom]:
             vectors[0], vectors[1] = vectors[1], vectors[0]
     return vectors
 
@@ -334,8 +354,11 @@ def _trigonal_vectors(
             vectors.reverse()
         return vectors
     if len(placed) == 2:
-        total = add(*(normalize(subtract(center, coords[nbr])) for nbr in placed))
-        return [add(center, scale(normalize(total), length))]
+        if bulk and bulk(placed[1]) < bulk(placed[0]):
+            placed = placed[::-1]
+        first, second = (subtract(center, coords[nbr]) for nbr in placed)
+        total = add(normalize(first), _normalize_last(second))
+        return [add(center, scale(_normalize_last(total), length))]
     return []
 
 
@@ -343,4 +366,4 @@ def _linear_vectors(graph: Graph, atom: int, placed: list[int], length: float) -
     center = graph.coords[atom]
     if not placed:
         return [add(center, (1.0, 0.0, 0.0))]
-    return [add(center, scale(normalize(subtract(center, graph.coords[placed[0]])), length))]
+    return [add(center, scale(_normalize_last(subtract(center, graph.coords[placed[0]])), length))]

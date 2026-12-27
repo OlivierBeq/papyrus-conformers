@@ -55,7 +55,11 @@ class ForceField:
 
     def _bond_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         graph, atoms, lengths, constants = self.graph, [], [], []
-        for bond, (first, second) in enumerate(graph.ends):
+        # The order of the terms matters for rounding errors
+        for bond in (
+            bond for atom in self.active.tolist() for bond in graph.bonds[atom] if graph.other(bond, atom) > atom
+        ):
+            first, second = graph.ends[bond]
             if self.skipped[first] or self.skipped[second]:
                 continue
             length = sum(
@@ -81,9 +85,10 @@ class ForceField:
             for first, second in combinations(self._neighbors[center], 2):
                 angle, constant = 109.5, 60.0
                 if hybrid == SP3:
-                    if graph.bond_between(first, second) >= 0:
-                        angle = 80.0
-                    elif (set(graph.neighbors(first)) & set(graph.neighbors(second))) - {center}:
+                    nbrs = graph.neighbors(first)
+                    if second in nbrs:
+                        angle, nbrs = 80.0, nbrs[:nbrs.index(second)]
+                    if (set(nbrs) & set(graph.neighbors(second))) - {center}:
                         angle = 100.0
                 elif hybrid == SP2:
                     angle, constant = 120.0, 70.0
@@ -103,22 +108,23 @@ class ForceField:
 
     def _torsion_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         graph, atoms, periods, constants = self.graph, [], [], []
-        for first in self.active.tolist():
-            for second in self._neighbors[first]:
-                for third in self._neighbors[second]:
-                    if third == first or third < second:
+        for second in self.active.tolist():
+            for third in self._neighbors[second]:
+                if third < second:
+                    continue
+                period, constant = self._torsion_parameters(second, third)
+                for first in self._neighbors[second]:
+                    if first == third:
                         continue
                     for fourth in self._neighbors[third]:
                         if fourth in (first, second):
                             continue
-                        period, constant = self._torsion_parameters(second, third)
                         atoms.append((first, second, third, fourth))
                         periods.append(period)
                         constants.append(constant)
                         self._flag(first, fourth, 4)
-        for center in self.active.tolist():
-            if graph.hybrid[center] == SP2 and graph.degree(center) == 3 and len(self._neighbors[center]) == 3:
-                atoms.append((center, *self._neighbors[center]))
+            if graph.hybrid[second] == SP2 and graph.degree(second) == len(self._neighbors[second]) == 3:
+                atoms.append((second, *self._neighbors[second]))
                 periods.append(0)
                 constants.append(40.0)
         arrays = _terms(atoms, 4, periods, constants)
@@ -144,7 +150,7 @@ class ForceField:
         # Both corrections use the hydrogens of the first atom
         for atom in (first, second):
             if graph.number[atom] == 6:
-                constant += 0.275 * graph.hydrogens(first)
+                constant += graph.hydrogens(first) * 0.275
         return period, constant
 
     def nonbonded_energy(self) -> float:

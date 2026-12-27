@@ -34,4 +34,4 @@ class SubtractiveRandom:
 
     def uniform(self, low: float, high: float) -> float:
         """Draw a number between two bounds."""
-        return low if high - low <= 0 else low + (high - low) * self.below(1000007) / 1000007.0
+        return low if high - low <= 0 else low + (high - low) * (self.below(1000007) / 1000007.0)
