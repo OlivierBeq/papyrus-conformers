@@ -8,11 +8,13 @@ import numpy as np
 
 from papyrus_conformers import kernels
 from papyrus_conformers.elements import covalent_radius, vdw_radius
-from papyrus_conformers.graph import SP, SP2, SP3, Graph
+from papyrus_conformers.geometry import valence_vectors
+from papyrus_conformers.graph import NO_STEREO, SP, SP2, SP3, Graph
 from papyrus_conformers.rng import SubtractiveRandom
 
 JITTER_SEED = 13579
 TOLERANCE = 1e-4
+CARBON_HYDROGEN_LENGTH = 1.07
 
 HYBRID_SCALE = {SP3: 1.0, SP2: 0.95, SP: 0.9}
 
@@ -29,11 +31,12 @@ class ForceField:
         self.radii = np.array([nonbonded_radius(graph, atom) for atom in range(len(graph))], dtype=np.float64)
         self.flags = np.zeros((len(graph), len(graph)), dtype=np.uint8)
         self._create_terms([is_skipped(graph, atom) for atom in range(len(graph))])
+        self.updated = self.active
 
-    def restrict(self, atoms: set[int]) -> None:
-        """Move only some atoms, any hydrogen included, whose terms are added to the existing ones."""
+    def restrict(self, near: set[int], far: set[int]) -> None:
+        """Add terms for some atoms, any hydrogen included, and freeze others."""
         existing = self.bonds, self.angles, self.torsions
-        self._create_terms([atom not in atoms for atom in range(len(self.graph))])
+        self._create_terms([atom not in near and (skip or atom in far) for atom, skip in enumerate(self.skipped)])
         self.bonds, self.angles, self.torsions = (
             tuple(np.concatenate(arrays) for arrays in zip(old, new, strict=True))
             for old, new in zip(existing, (self.bonds, self.angles, self.torsions), strict=True)
@@ -174,8 +177,11 @@ class ForceField:
         iterations = kernels.descend(
             x, self.active, self.bonds, self.angles, self.torsions, self.radii, self.flags, max_iterations, TOLERANCE,
         )
-        for atom in self.active.tolist():
+        # Hydrogens left out at first are not updated
+        for atom in self.updated.tolist():
             graph.coords[atom] = tuple(x[atom].tolist())
+        if len(self.updated) < len(graph):
+            update_carbon_hydrogens(graph)
         return iterations
 
 
@@ -186,6 +192,18 @@ def _terms(atoms: list, size: int, first: list, second: list) -> tuple[np.ndarra
         np.array(first, dtype=np.float64),
         np.array(second, dtype=np.float64),
     )
+
+
+def update_carbon_hydrogens(graph: Graph) -> None:
+    """Place again the hydrogens left out of the force field."""
+    for atom in range(len(graph)):
+        if graph.number[atom] != 6 or graph.stereo[atom] != NO_STEREO:
+            continue
+        hydrogens = [nbr for nbr in graph.neighbors(atom) if graph.is_hydrogen(nbr)]
+        if hydrogens:
+            vectors = valence_vectors(graph, atom, CARBON_HYDROGEN_LENGTH)
+            for hydrogen, vector in zip(hydrogens, vectors, strict=False):
+                graph.coords[hydrogen] = vector
 
 
 def is_skipped(graph: Graph, atom: int) -> bool:

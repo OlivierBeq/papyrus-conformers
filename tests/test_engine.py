@@ -197,3 +197,14 @@ def test_descend():
     assert np.allclose(*results, atol=1e-6)
     before, after = (kernels.total_energy.py_func(x, *terms, np.zeros_like(x)) for x in (start, results[0]))
     assert after < before
+
+
+def test_local_minimization():
+    graph = convert(Chem.MolFromSmiles("CCCCCCCCCCCC[C@H](F)Cl"))
+    build_coordinates(graph)
+    before = list(graph.coords)
+    field = ForceField(graph)
+    field.restrict({12, 13, 14}, set(range(12)))
+    field.minimize(50)
+    assert graph.coords[0] == before[0]
+    assert graph.coords[12] != before[12]

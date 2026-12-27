@@ -5,13 +5,12 @@
 from papyrus_conformers.builder import atom_code, check_bond_stereo, ideal_length
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.geometry import add, norm, normalize, scale, subtract, valence_vectors
-from papyrus_conformers.graph import FIRST, NO_STEREO, SECOND, Graph
+from papyrus_conformers.graph import FIRST, SECOND, Graph
 
 BUMP_ENERGY = 100.0
 BUMP_ITERATIONS = 200
 ITERATIONS = 1000
 LOCAL_RADIUS = 7
-CARBON_HYDROGEN_LENGTH = 1.07
 
 
 def finish(graph: Graph, ring_sizes: list[int]) -> None:
@@ -27,7 +26,6 @@ def finish(graph: Graph, ring_sizes: list[int]) -> None:
         check_bond_stereo(graph, graph, ring_sizes)
     # Atoms are always slightly moved at the end
     ForceField(graph).minimize(0)
-    update_carbon_hydrogens(graph)
 
 
 def place_hydrogens(graph: Graph, ring_sizes: list[int]) -> None:
@@ -48,25 +46,12 @@ def place_hydrogens(graph: Graph, ring_sizes: list[int]) -> None:
             graph.coords[hydrogen] = add(center, scale(direction, factor))
 
 
-def update_carbon_hydrogens(graph: Graph) -> None:
-    """Place again the hydrogens left out of the force field."""
-    for atom in range(len(graph)):
-        if graph.number[atom] != 6 or graph.stereo[atom] != NO_STEREO:
-            continue
-        hydrogens = [nbr for nbr in graph.neighbors(atom) if graph.is_hydrogen(nbr)]
-        if hydrogens:
-            vectors = valence_vectors(graph, atom, CARBON_HYDROGEN_LENGTH)
-            for hydrogen, vector in zip(hydrogens, vectors, strict=False):
-                graph.coords[hydrogen] = vector
-
-
 def relieve_bumps(graph: Graph) -> bool:
     """Minimize the energy of a molecule if atoms are too close and tell if there were any."""
     field = ForceField(graph)
     if field.nonbonded_energy() <= BUMP_ENERGY:
         return False
     field.minimize(BUMP_ITERATIONS)
-    update_carbon_hydrogens(graph)
     return True
 
 
@@ -105,10 +90,12 @@ def invert_center(graph: Graph, atom: int) -> None:
 
 def minimize_around(graph: Graph, atom: int, iterations: int) -> None:
     """Minimize the energy of the surroundings of an atom."""
-    near, level = {atom}, [atom]
-    for _ in range(LOCAL_RADIUS):
-        level = [nbr for center in level for nbr in graph.neighbors(center) if nbr not in near and not near.add(nbr)]
+    seen, near, level, distance = {atom}, {atom}, [atom], 0
+    while level:
+        level = [nbr for center in level for nbr in graph.neighbors(center) if nbr not in seen and not seen.add(nbr)]
+        distance += 1
+        if distance <= LOCAL_RADIUS:
+            near.update(level)
     field = ForceField(graph)
-    field.restrict(near)
+    field.restrict(near, seen - near)
     field.minimize(iterations)
-    update_carbon_hydrogens(graph)
