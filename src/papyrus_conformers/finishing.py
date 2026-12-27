@@ -72,7 +72,18 @@ def check_atom_stereo(graph: Graph, iterations: int) -> bool:
 
 
 def _is_wrong(graph: Graph, atom: int) -> bool:
-    return graph.stereo[atom] in (FIRST, SECOND) and atom_code(graph, atom) != graph.stereo[atom]
+    # Acids are inverted in all cases
+    return graph.stereo[atom] in (FIRST, SECOND) and (
+        is_acid(graph, atom) or atom_code(graph, atom) != graph.stereo[atom]
+    )
+
+
+def is_acid(graph: Graph, atom: int) -> bool:
+    """Tell if an atom is the phosphorus or sulfur of an acid, whose oxygens are equivalent."""
+    if graph.number[atom] not in (15, 16):
+        return False
+    oxygens = [nbr for nbr in graph.neighbors(atom) if graph.number[nbr] == 8]
+    return sum(all(n == atom or graph.is_hydrogen(n) for n in graph.neighbors(nbr)) for nbr in oxygens) > 1
 
 
 def invert_center(graph: Graph, atom: int) -> None:

@@ -13,6 +13,7 @@ from papyrus_conformers.builder import Builder
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.elements import TEMPLATE
+from papyrus_conformers.finishing import is_acid
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
 from papyrus_conformers.geometry import (
@@ -278,6 +279,13 @@ def test_equatorial_position_without_dihedral(is_reversed):
     expected = list(vectors)
     _sort_by_equatorial(graph, 4, vectors)
     assert vectors == expected
+
+
+@pytest.mark.parametrize(
+    ("smiles", "atom", "expected"), [("COP(=O)(O)OCC", 2, True), ("COP(=O)(C)OCC", 2, False), ("CS(=O)CC", 1, False)],
+)
+def test_acids(smiles, atom, expected):
+    assert is_acid(convert(Chem.MolFromSmiles(smiles)), atom) == expected
 
 
 def test_hydrogen_of_phosphorus():
