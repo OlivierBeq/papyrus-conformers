@@ -3,6 +3,7 @@
 """Conversion of RDKit molecules to graphs."""
 
 from rdkit import Chem
+from rdkit.Geometry import Point3D
 
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.geometry import Point, double_bond_code
@@ -22,6 +23,23 @@ UNKNOWN_PARITY = 3
 
 class ConformerGenerationError(ValueError):
     """Raised when the coordinates of a molecule cannot be generated."""
+
+
+def check_molecule(mol: Chem.Mol | None) -> None:
+    """Raise an error if a molecule has no atoms."""
+    if mol is None or mol.GetNumAtoms() == 0:
+        raise ValueError("Cannot generate the coordinates of an empty molecule")
+
+
+def set_coordinates(mol: Chem.Mol, coords: list[Point], is_3d: bool = True) -> None:
+    """Replace the conformers of a molecule by a single one."""
+    mol.RemoveAllConformers()
+    conformer = Chem.Conformer(mol.GetNumAtoms())
+    conformer.Set3D(is_3d)
+    # Added hydrogens come last, hence atoms of the original molecule keep their indices
+    for atom in range(mol.GetNumAtoms()):
+        conformer.SetAtomPosition(atom, Point3D(*coords[atom]))
+    mol.AddConformer(conformer, assignId=True)
 
 
 def convert(mol: Chem.Mol) -> Graph:

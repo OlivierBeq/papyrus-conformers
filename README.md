@@ -49,6 +49,20 @@ Hydrogens are always considered in the calculation, but those that are implicit 
 mol_3d = generate_3d(mol, add_hs=True)
 ```
 
+If the input has 2D or 3D coordinates, hydrogens can start from their positions in it, those that are missing being placed around it first. The orientation of some groups, such as N-methylamines, depends on them:
+
+```python
+mol_3d = generate_3d(mol, add_hs=True, use_hs=True)
+```
+
+Hydrogens can also be placed without calculating 3D coordinates:
+
+```python
+from papyrus_conformers import add_hydrogens
+
+mol_hs = add_hydrogens(mol)
+```
+
 ### Many molecules
 
 Molecules that cannot be processed raise a `ConformerGenerationError`:
@@ -77,17 +91,34 @@ mols_3d = [generate_3d(mol, random=random) for mol in mols]
 
 ## API
 
-### `generate_3d(mol, add_hs=False, random=None)`
+### `generate_3d(mol, add_hs=False, random=None, use_hs=False)`
 
 | Parameter | Description |
 |---|---|
 | `mol` | RDKit molecule, with or without coordinates. |
 | `add_hs` | Keep the hydrogens added for the calculation in the returned molecule. |
 | `random` | `SubtractiveRandom` generator to share between molecules, a new one by default. |
+| `use_hs` | Start from the hydrogens of the input, those that are missing being placed around its coordinates. Without coordinates, it changes nothing. |
 
 Returns a copy of the molecule with a single 3D conformer.
 
 Raises `ConformerGenerationError` (a `ValueError`) if the molecule cannot be sanitized, contains elements beyond lawrencium or if its coordinates cannot be generated, and `ValueError` for empty molecules.
+
+### `add_hydrogens(mol)`
+
+Returns a copy of the molecule with explicit hydrogens, placed around its 2D or 3D coordinates if it has any. Raises the same errors for invalid and empty molecules.
+
+In 2D, hydrogens are 1 angstrom away from their atom, in a direction that depends on its other neighbors:
+
+| Neighbors | Direction of hydrogens |
+|---|---|
+| None | To the right, then 120 degrees apart. |
+| 1 | 120 degrees apart, the first one trans to the next atom, or straight opposite for linear atoms. |
+| 2 | Opposite to both neighbors. In rings, two hydrogens are each opposite to one neighbor. |
+| 3 | Between the two smallest neighbors, or between the two outer bonds of fused rings. |
+| 4 or more | Random. |
+
+In 3D, they are placed along the free directions of the atom, at the sum of the covalent radii. Hydrogens that are already explicit only move if others are added to the same atom.
 
 ## How it works
 
