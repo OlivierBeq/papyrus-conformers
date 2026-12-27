@@ -181,6 +181,7 @@ def test_missing_intel_library(monkeypatch):
     monkeypatch.setattr(trigonometry, "INTEL", None)
     name = "papyrus_conformers_test"
     assert trigonometry._register(name, "sin", trigonometry._sine_callback).symbol == name
+    assert trigonometry.cos_sin(1.0) == (math.cos(1.0), math.sin(1.0))
 
 
 def test_random_numbers():

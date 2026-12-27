@@ -30,13 +30,6 @@ def _series(angle: Decimal, start: int) -> Decimal:
     return value
 
 
-def cos_sin(angle: float) -> tuple[float, float]:
-    """Get the correctly rounded cosine and sine of an angle."""
-    with localcontext() as context:
-        context.prec = 50
-        return float(_series(Decimal(angle), 0)), float(_series(Decimal(angle), 1))
-
-
 def _table() -> np.ndarray:
     """Tabulate the cosine and sine of multiples of 1/64 up to pi, each as the sum of two numbers."""
     rows = []
@@ -121,6 +114,18 @@ def load_intel() -> ctypes.CDLL | None:
 
 
 INTEL = load_intel()
+
+
+def cos_sin(angle: float) -> tuple[float, float]:
+    """Get the cosine and sine of an angle, correctly rounded without the library of Intel."""
+    if INTEL is None:
+        with localcontext() as context:
+            context.prec = 50
+            return float(_series(Decimal(angle), 0)), float(_series(Decimal(angle), 1))
+    # Its errors are not those of its separate functions
+    sine, cosine = ctypes.c_double(), ctypes.c_double()
+    INTEL.sincos(ctypes.c_double(angle), ctypes.byref(sine), ctypes.byref(cosine))
+    return cosine.value, sine.value
 
 
 def _register(name: str, function: str, callback) -> numba.types.ExternalFunction:
