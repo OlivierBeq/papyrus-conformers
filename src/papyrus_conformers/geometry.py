@@ -319,10 +319,20 @@ def _second_shell(graph: Graph, atom: int, neighbor: int) -> int | None:
 
 def _sort_by_equatorial(graph: Graph, atom: int, placed: list[int], vectors: list[Point]) -> None:
     """Put the most equatorial of two positions first."""
-    others = (nbr for nbr in graph.neighbors(placed[1]) if nbr != atom and graph.number[nbr] != TEMPLATE)
-    second = next(others, None)
-    if second is None:
+    nbrs = graph.neighbors(placed[1])
+    others = [nbr for nbr in nbrs if nbr != atom]
+    if not others:
         return
+    second = others[0]
+    if graph.number[second] == TEMPLATE:
+        # The third neighbor replaces a placeholder, even if it is another one
+        real = [nbr for nbr in others if graph.number[nbr] != TEMPLATE]
+        if len(nbrs) > 2 and nbrs[2] != atom:
+            second = nbrs[2]
+        elif real:
+            second = real[0]
+        else:
+            return
     coords = graph.coords
     scores = [abs(dihedral(vector, coords[atom], coords[placed[1]], coords[second])) for vector in vectors]
     if scores[1] > scores[0]:
