@@ -101,7 +101,7 @@ def jacobi(a: list[list[float]], sweeps: int = 30) -> tuple[list[float], list[li
             diagonal += abs(d[j])
             for i in range(j):
                 off += abs(a[i][j])
-        if diagonal == 0.0 or off / diagonal <= 1e-12:
+        if off == 0.0 or (diagonal > 0.0 and off / diagonal <= 1e-12):
             break
         for j in range(1, 4):
             for i in range(j):
@@ -292,7 +292,7 @@ def _tetrahedral_vectors(graph: Graph, atom: int, placed: list[int], length: flo
         first = placed[0]
         d1 = distance(center, coords[first])
         targets, template = [coords[first]], [scale(TETRAHEDRON[0], d1)]
-        second = _second_shell(graph, atom, first)
+        second = second_shell(graph, atom, first)
         if second is not None:
             d2 = distance(coords[first], coords[second])
             targets.append(coords[second])
@@ -319,7 +319,7 @@ def _tetrahedral_vectors(graph: Graph, atom: int, placed: list[int], length: flo
     return vectors
 
 
-def _second_shell(graph: Graph, atom: int, neighbor: int) -> int | None:
+def second_shell(graph: Graph, atom: int, neighbor: int) -> int | None:
     """Get the first other neighbor of a neighbor of an atom, None if the latter is linear."""
     if graph.hybrid[neighbor] == SP:
         return None
@@ -357,7 +357,7 @@ def _trigonal_vectors(
         first = placed[0]
         d1 = distance(center, coords[first])
         targets, template = [coords[first]], [(d1, 0.0, 0.0)]
-        second = _second_shell(graph, atom, first) if 2 <= graph.degree(first) <= 3 else None
+        second = second_shell(graph, atom, first) if 2 <= graph.degree(first) <= 3 else None
         if second is not None:
             d2 = distance(coords[first], coords[second])
             targets.append(coords[second])
