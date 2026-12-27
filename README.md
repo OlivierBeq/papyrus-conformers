@@ -23,7 +23,7 @@ Or from a local copy:
 pip install ./Papyrus_conformers
 ```
 
-Python 3.11 or above is required. RDKit, NumPy and Numba are installed automatically.
+Python 3.11 or above is required. RDKit, NumPy and Numba are installed automatically, and so is the maths library of Intel (proprietary, but free of charge) on 64-bit x86 Windows and Linux.
 
 The first calculation takes a few seconds, as the energy functions are compiled. Following ones take milliseconds.
 
