@@ -223,6 +223,14 @@ def tetrahedral_code(points: list[Point], center: Point) -> int:
     return FIRST if volume < 0 else SECOND
 
 
+def can_have_configuration(graph: Graph, bond: int, neighbors: list[list[int]]) -> bool:
+    """Tell if a double bond may have a configuration, unlike those of cumulenes and sulfoximines."""
+    return graph.order[bond] == 2 and all(
+        0 < len(nbrs) < 3 and graph.stereo[atom] == NO_STEREO and graph.order[graph.bond_between(atom, nbrs[0])] == 1
+        for atom, nbrs in zip(graph.ends[bond], neighbors, strict=True)
+    )
+
+
 def double_bond_code(first: Point, start: Point, end: Point, second: Point) -> int:
     """Get the stereo code of a double bond from the positions of a neighbor of each end: 2 for cis, 3 for trans."""
     axis = subtract(end, start)

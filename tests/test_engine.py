@@ -16,6 +16,7 @@ from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
 from papyrus_conformers.geometry import (
+    can_have_configuration,
     double_bond_code,
     drawn_bond_code,
     linear_bond_code,
@@ -147,6 +148,16 @@ def test_drawn_double_bonds(smiles, bond, drawn):
     AllChem.Compute2DCoords(mol)
     assert convert(mol).order[bond] == 2
     assert (convert(mol).bond_stereo[bond] in (FIRST, SECOND)) == drawn
+
+
+@pytest.mark.parametrize(
+    ("smiles", "bond", "expected"), [("CC=NC", 1, True), ("CC=C=C", 1, False), ("CS(C)(=O)=NC", 4, False)],
+)
+def test_can_have_configuration(smiles, bond, expected):
+    graph = heavy_graph(smiles)
+    first, second = graph.ends[bond]
+    neighbors = [[n for n in graph.neighbors(a) if n != b] for a, b in ((first, second), (second, first))]
+    assert can_have_configuration(graph, bond, neighbors) == expected
 
 
 @pytest.mark.parametrize("x", [0.01, 0.5, 1.0, 2.0, 3.0, 3.1])

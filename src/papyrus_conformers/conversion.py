@@ -6,7 +6,7 @@ from rdkit import Chem
 from rdkit.Geometry import Point3D
 
 from papyrus_conformers.elements import TEMPLATE
-from papyrus_conformers.geometry import Point, double_bond_code, drawn_bond_code
+from papyrus_conformers.geometry import Point, can_have_configuration, double_bond_code, drawn_bond_code
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, Graph, estimate_implicit_hydrogens
 
 ATOM_STEREO = {Chem.ChiralType.CHI_TETRAHEDRAL_CW: FIRST, Chem.ChiralType.CHI_TETRAHEDRAL_CCW: SECOND}
@@ -115,7 +115,7 @@ def _bond_stereo(graph: Graph, bond: Chem.Bond, points: list[Point]) -> int:
             [nbr for nbr in graph.neighbors(atom) if nbr != other and nbr < len(points)]
             for atom, other in (ends, ends[::-1])
         ]
-        if not _can_be_drawn(graph, bond.GetIdx(), neighbors):
+        if not can_have_configuration(graph, bond.GetIdx(), neighbors):
             return NO_STEREO
         if is_2d:
             return drawn_bond_code(points, ends, neighbors)
@@ -133,14 +133,6 @@ def _is_crossed(bond: Chem.Bond) -> bool:
     return bond.GetBondType() == Chem.BondType.DOUBLE and (
         bond.GetBondDir() == Chem.BondDir.EITHERDOUBLE
         or any(bond.HasProp(name) and bond.GetIntProp(name) == value for name, value in marks)
-    )
-
-
-def _can_be_drawn(graph: Graph, bond: int, neighbors: list[list[int]]) -> bool:
-    """Tell if a double bond may have a configuration, unlike those of cumulenes and sulfoximines."""
-    return graph.order[bond] == 2 and all(
-        0 < len(nbrs) < 3 and graph.stereo[atom] == NO_STEREO and graph.order[graph.bond_between(atom, nbrs[0])] == 1
-        for atom, nbrs in zip(graph.ends[bond], neighbors, strict=True)
     )
 
 

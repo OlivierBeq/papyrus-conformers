@@ -9,6 +9,7 @@ from papyrus_conformers.elements import TEMPLATE, covalent_radius
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.geometry import (
     add,
+    can_have_configuration,
     double_bond_code,
     linear_bond_code,
     normalize,
@@ -355,7 +356,10 @@ def check_bond_stereo(part: Graph, graph: Graph, ring_sizes: list[int]) -> None:
         if len(ends) < 2:
             continue
         found = double_bond_code(*(part.coords[a] for a in (ends[0], first, second, ends[1])))
-        if found == EITHER:
+        if not can_have_configuration(part, bond, neighbors):
+            # Rotated in all cases
+            found = NO_STEREO
+        elif found == EITHER:
             found = linear_bond_code(part.coords, (first, second), neighbors)
         if is_flipped:
             found = SECOND if found == FIRST else FIRST
