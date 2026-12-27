@@ -65,7 +65,7 @@ def convert(mol: Chem.Mol) -> Graph:
 def _bond_stereo(graph: Graph, bond: Chem.Bond, points: list[Point]) -> int:
     """Get the stereo code of a bond, relative to the first other neighbor of its atoms."""
     code = BOND_STEREO.get(bond.GetStereo(), NO_STEREO)
-    if code == NO_STEREO and points and graph.order[bond.GetIdx()] == 2:
+    if code == NO_STEREO and points and _can_be_drawn(graph, bond.GetIdx()):
         # Bonds with identical substituents are kept as they were drawn
         start, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
         first = next((nbr for nbr in graph.neighbors(start) if nbr != end), None)
@@ -78,6 +78,16 @@ def _bond_stereo(graph: Graph, bond: Chem.Bond, points: list[Point]) -> int:
             if next(nbr for nbr in graph.neighbors(atom) if nbr != other) != reference:
                 code = 5 - code
     return code
+
+
+def _can_be_drawn(graph: Graph, bond: int) -> bool:
+    """Tell if a double bond may have a configuration, unlike those of cumulenes and sulfoximines."""
+    return graph.order[bond] == 2 and all(
+        graph.degree(atom) < 4
+        and graph.stereo[atom] == NO_STEREO
+        and all(graph.order[other] == 1 for other in graph.bonds[atom] if other != bond)
+        for atom in graph.ends[bond]
+    )
 
 
 def remove_hydrogens(graph: Graph) -> Graph:
