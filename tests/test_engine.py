@@ -56,7 +56,14 @@ def test_chains(smiles, chains):
 
 
 @pytest.mark.parametrize(
-    ("smiles", "aromatic"), [("c1ccccc1", True), ("C1=CC=CC=CC=C1", False), ("O=c1cccc[nH]1", False)],
+    ("smiles", "aromatic"),
+    [
+        ("c1ccccc1", True),
+        ("C1=CC=CC=CC=C1", False),
+        ("O=c1cccc[nH]1", False),
+        ("[CH+]1C=CC=CC=C1", True),
+        ("OB1OC=CC=C1", False),
+    ],
 )
 def test_aromaticity(smiles, aromatic):
     graph = heavy_graph(smiles)

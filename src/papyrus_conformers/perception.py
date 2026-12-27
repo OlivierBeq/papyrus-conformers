@@ -362,7 +362,9 @@ def is_aromatic_ring(graph: Graph, ring: frozenset[int], ring_bonds: set[int]) -
                     if others and is_unsaturated(graph, others[0]):
                         count = 1
                 if count == 0:
-                    if valence_type(graph.number[atom], graph.charge[atom]) not in (5, 13, 31):
+                    # Carbocations accept electrons, boron does not
+                    is_acceptor = valence_type(graph.number[atom], graph.charge[atom]) in (5, 13, 31)
+                    if not is_acceptor or graph.number[atom] == 5:
                         return None
                     acceptors += 1
             pairs += count > 1
