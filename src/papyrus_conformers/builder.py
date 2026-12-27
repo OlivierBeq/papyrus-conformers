@@ -169,6 +169,7 @@ class Builder:
     def position_templates(self, part: Graph, atom: int) -> None:
         """Place the placeholders around an atom."""
         self._order_bonds(part, atom)
+        part.implicit[atom] = estimate_implicit_hydrogens(part, atom)
         vectors = valence_vectors(part, atom, bulk=lambda nbr: self._bulk(part.origin[nbr]))
         templates = [nbr for nbr in part.neighbors(atom) if part.number[nbr] == TEMPLATE]
         for nbr, vector in zip(templates, vectors, strict=False):

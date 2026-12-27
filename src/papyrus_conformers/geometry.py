@@ -256,9 +256,10 @@ def valence_vectors(
         skip = (skip_hydrogens and graph.is_hydrogen(nbr)) or (skip_templates and graph.number[nbr] == TEMPLATE)
         (missing if skip else placed).append(nbr)
     hybrid = graph.hybrid[atom]
-    if graph.number[atom] == 7 and graph.degree(atom) < 4 and graph.charge[atom] <= 0:
+    if graph.number[atom] == 7 and graph.degree(atom) < 4:
         heavy = graph.degree(atom) - graph.hydrogens(atom)
-        if heavy < 3 and any(graph.hybrid[nbr] == SP2 for nbr in graph.neighbors(atom)):
+        can_be_planar = graph.charge[atom] <= 0 or any(graph.order[bond] != 1 for bond in graph.bonds[atom])
+        if heavy < 3 and can_be_planar and any(graph.hybrid[nbr] == SP2 for nbr in graph.neighbors(atom)):
             hybrid = SP2
     if hybrid == SP and len(placed) < 2:
         return _linear_vectors(graph, atom, placed, length)
