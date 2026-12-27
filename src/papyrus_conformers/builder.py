@@ -9,8 +9,8 @@ from papyrus_conformers.elements import TEMPLATE, covalent_radius
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.geometry import (
     add,
-    angle,
     double_bond_code,
+    linear_bond_code,
     normalize,
     subtract,
     superpose,
@@ -342,7 +342,7 @@ def check_bond_stereo(part: Graph, graph: Graph, ring_sizes: list[int]) -> None:
         code = part.bond_stereo[bond]
         if part.order[bond] != 2 or part.aromatic[bond] or code not in (FIRST, SECOND) or 0 < ring_sizes[bond] < 8:
             continue
-        ends, is_flipped = [], False
+        ends, neighbors, is_flipped = [], [], False
         for atom, other in ((first, second), (second, first)):
             nbrs = [nbr for nbr in part.neighbors(atom) if nbr != other]
             if not nbrs:
@@ -351,40 +351,16 @@ def check_bond_stereo(part: Graph, graph: Graph, ring_sizes: list[int]) -> None:
             if index.get(primary) != nbrs[0]:
                 is_flipped = not is_flipped
             ends.append(nbrs[0])
+            neighbors.append(nbrs)
         if len(ends) < 2:
             continue
         found = double_bond_code(*(part.coords[a] for a in (ends[0], first, second, ends[1])))
         if found == EITHER:
-            found = linear_bond_code(part, bond, *ends)
+            found = linear_bond_code(part.coords, (first, second), neighbors)
         if is_flipped:
             found = SECOND if found == FIRST else FIRST
         if found != code:
             rotate_around_bond(part, bond, ring_sizes[bond] > 0)
-
-
-def linear_bond_code(part: Graph, bond: int, *references: int) -> int:
-    """Get the stereo code of a double bond aligned with some of its neighbors.
-
-    :param part: part of the molecule
-    :param bond: double bond
-    :param references: neighbor of each end that the code is relative to
-    """
-    coords, ends = part.coords, part.ends[bond]
-    angles = []
-    for atom, other in (ends, ends[::-1]):
-        nbrs = [nbr for nbr in part.neighbors(atom) if nbr != other]
-        angles.append({nbr: abs(angle(coords[nbr], coords[atom], coords[other])) for nbr in nbrs})
-    is_linear = [any(abs(value - 180.0) < 0.01 for value in values.values()) for values in angles]
-    is_widest = [reference == max(values, key=values.get) for reference, values in zip(references, angles, strict=True)]
-    if not any(is_linear):
-        return EITHER
-    if all(is_linear):
-        return FIRST if is_widest[0] != is_widest[1] else SECOND
-    # The end that is not linear tells the configuration
-    bent = is_linear.index(False)
-    if len(angles[bent]) == 1:
-        return FIRST if angles[bent][references[bent]] < 90.0 else SECOND
-    return SECOND if is_widest[bent] else FIRST
 
 
 def rotate_around_bond(part: Graph, bond: int, in_ring: bool) -> None:

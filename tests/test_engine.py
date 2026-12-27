@@ -9,13 +9,19 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from papyrus_conformers import generate_3d, kernels, trigonometry
-from papyrus_conformers.builder import Builder, linear_bond_code
+from papyrus_conformers.builder import Builder
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
-from papyrus_conformers.geometry import double_bond_code, tetrahedral_code, valence_vectors
+from papyrus_conformers.geometry import (
+    double_bond_code,
+    drawn_bond_code,
+    linear_bond_code,
+    tetrahedral_code,
+    valence_vectors,
+)
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP3
 from papyrus_conformers.perception import Perception, is_unsaturated
 from papyrus_conformers.rng import SubtractiveRandom
@@ -111,9 +117,28 @@ def test_codes_of_flat_atoms():
     ],
 )
 def test_codes_of_linear_bonds(smiles, coords, code):
-    graph = heavy_graph(smiles)
-    graph.coords = [(float(x), float(y), 0.0) for x, y in coords]
-    assert linear_bond_code(graph, graph.bond_between(1, 2), 0, 3) == code
+    points = [(float(x), float(y), 0.0) for x, y in coords]
+    assert linear_bond_code(points, (1, 2), [[0], list(range(3, len(points)))]) == code
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "code"),
+    [
+        ([(-1, 1)], [(2, 1)], FIRST),
+        ([(-1, 1)], [(2, -1)], SECOND),
+        # Both substituents of an end on the same side, then the first aligned with the bond
+        ([(-1, 1), (0, 1)], [(2, 1)], SECOND),
+        ([(0, 1), (-1, 1)], [(2, 1)], FIRST),
+        ([(-1, 0), (0, 1)], [(2, 1)], SECOND),
+        ([(-1, 1)], [(2, 0), (1, 1)], SECOND),
+        ([(-1, 0)], [(2, 1)], SECOND),
+        ([(0, 0)], [(2, 1)], EITHER),
+    ],
+)
+def test_codes_of_drawn_bonds(first, second, code):
+    points = [(float(x), float(y), 0.0) for x, y in [(0, 0), (1, 0), *first, *second]]
+    split = 2 + len(first)
+    assert drawn_bond_code(points, (0, 1), [list(range(2, split)), list(range(split, len(points)))]) == code
 
 
 @pytest.mark.parametrize(("smiles", "bond", "drawn"), [("CC(C)=NC", 2, True), ("CS(N)(=O)=NC", 3, False)])

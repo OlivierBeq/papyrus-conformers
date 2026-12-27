@@ -235,6 +235,58 @@ def double_bond_code(first: Point, start: Point, end: Point, second: Point) -> i
     return FIRST if value > 0 else SECOND
 
 
+def linear_bond_code(coords: list[Point], ends: tuple[int, int], neighbors: list[list[int]]) -> int:
+    """Get the stereo code of a double bond aligned with some of its neighbors.
+
+    :param coords: coordinates of the atoms
+    :param ends: atoms of the double bond
+    :param neighbors: other neighbors of each end, the code being relative to the first ones
+    """
+    angles = [
+        [abs(angle(coords[nbr], coords[atom], coords[other])) for nbr in nbrs]
+        for atom, other, nbrs in zip(ends, ends[::-1], neighbors, strict=True)
+    ]
+    is_linear = [any(abs(value - 180.0) < 0.01 for value in values) for values in angles]
+    is_widest = [values[0] == max(values) for values in angles]
+    if not any(is_linear):
+        return EITHER
+    if all(is_linear):
+        return FIRST if is_widest[0] != is_widest[1] else SECOND
+    # The end that is not linear tells the configuration
+    bent = is_linear.index(False)
+    if len(angles[bent]) == 1:
+        return FIRST if angles[bent][0] < 90.0 else SECOND
+    return SECOND if is_widest[bent] else FIRST
+
+
+def drawn_bond_code(coords: list[Point], ends: tuple[int, int], neighbors: list[list[int]]) -> int:
+    """Get the stereo code of a double bond from 2D coordinates, see `linear_bond_code` for parameters."""
+    start, end = (coords[atom] for atom in ends)
+    pairs = (start, end), (start, coords[neighbors[0][0]]), (end, coords[neighbors[1][0]])
+    if any(dot(subtract(a, b), subtract(a, b)) < 1e-6 for a, b in pairs):
+        return EITHER
+    axis = subtract(end, start)
+    size = dot(axis, axis)
+    value, is_flipped = 1.0, False
+    for atom, other, nbrs in zip(ends, ends[::-1], neighbors, strict=True):
+        sides = [cross(axis, subtract(coords[nbr], coords[atom]))[2] / size for nbr in nbrs[:2]]
+        side = sides[0]
+        if len(sides) == 2:
+            if side * sides[1] > 0.0:
+                # Both on the same side, the one closest to the other end tells the configuration
+                first, second = (angle(coords[nbr], coords[atom], coords[other]) for nbr in nbrs[:2])
+                use_second = second < first
+            else:
+                use_second = abs(side) < 1e-4 < abs(sides[1])
+            if use_second:
+                side, is_flipped = sides[1], not is_flipped
+        value *= side
+    if abs(value) < 1e-4:
+        return linear_bond_code(coords, ends, neighbors)
+    code = FIRST if value > 0.0 else SECOND
+    return 5 - code if is_flipped else code
+
+
 def valence_vectors(
     graph: Graph,
     atom: int,

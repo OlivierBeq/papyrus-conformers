@@ -6,7 +6,9 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from papyrus_conformers import ConformerGenerationError, generate_3d
+from papyrus_conformers.conversion import convert
 from papyrus_conformers.geometry import double_bond_code
+from papyrus_conformers.graph import EITHER, SECOND
 
 SMILES = [
     "C",
@@ -106,6 +108,18 @@ def test_keeps_drawn_double_bonds(sign):
     result = generate_3d(mol).GetConformer().GetPositions()
     codes = [double_bond_code(*(tuple(coords[atom]) for atom in (1, 2, 3, 4))) for coords in (points, result)]
     assert codes[0] == codes[1]
+
+
+def test_2d_mol_block():
+    # Both substituents of an end on the same side of the double bond, where RDKit reads another configuration
+    mol = Chem.MolFromSmiles("CC=C(F)Cl")
+    AllChem.Compute2DCoords(mol)
+    points = [(-0.5, 1, 0), (0, 0, 0), (1, 0, 0), (1.5, 1, 0), (0.7, 1, 0)]
+    mol.GetConformer().SetPositions(np.array(points, dtype=float))
+    crossed = Chem.MolToMolBlock(mol)
+    assert convert(Chem.MolFromMolBlock(crossed)).bond_stereo[1] == EITHER
+    block = crossed.replace("  2  3  2  3", "  2  3  2  0")
+    assert convert(Chem.MolFromMolBlock(block)).bond_stereo[1] == SECOND
 
 
 @pytest.mark.parametrize(

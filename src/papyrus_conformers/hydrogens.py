@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from rdkit import Chem
 
-from papyrus_conformers.conversion import check_molecule, convert, set_coordinates
+from papyrus_conformers.conversion import check_molecule, convert, get_coordinates, set_coordinates
 from papyrus_conformers.elements import covalent_radius
 from papyrus_conformers.geometry import (
     Point,
@@ -24,8 +24,6 @@ from papyrus_conformers.perception import Perception
 from papyrus_conformers.rng import SubtractiveRandom
 
 FITTED_LENGTH = 1.5
-# Coordinates of mol blocks are multiples of this
-PRECISION = 1e-4
 
 # Directions around atoms in 2D: outside of rings, in rings and without neighbors
 CHAIN_DIRECTIONS = ((-0.5, 0.87, 0.0), (-0.5, -0.87, 0.0), (-1.0, 0.0, 0.0))
@@ -55,20 +53,11 @@ def add_hydrogens(mol: Chem.Mol) -> Chem.Mol:
 
 def locate_hydrogens(graph: Graph, mol: Chem.Mol) -> None:
     """Set the coordinates of a graph from those of its molecule, around which added hydrogens are placed."""
-    if not mol.GetNumConformers():
-        return
-    conformer = mol.GetConformer()
-    points = [tuple(_restore(value) for value in point) for point in conformer.GetPositions().tolist()]
+    points = get_coordinates(mol)
     graph.coords[: len(points)] = points
     if len(points) == 1 or any(value != 0.0 for point in points for value in point):
         added = {graph.neighbors(atom)[0] for atom in range(len(points), len(graph))}
-        orient_hydrogens(graph, sorted(added), conformer.Is3D())
-
-
-def _restore(value: float) -> float:
-    """Round a coordinate as in mol blocks if it comes from one."""
-    restored = round(value / PRECISION) * PRECISION
-    return restored if abs(restored - value) < 1e-9 else value
+        orient_hydrogens(graph, sorted(added), mol.GetConformer().Is3D())
 
 
 def orient_hydrogens(graph: Graph, atoms: list[int], is_3d: bool) -> None:

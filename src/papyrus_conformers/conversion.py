@@ -6,7 +6,7 @@ from rdkit import Chem
 from rdkit.Geometry import Point3D
 
 from papyrus_conformers.elements import TEMPLATE
-from papyrus_conformers.geometry import Point, double_bond_code
+from papyrus_conformers.geometry import Point, double_bond_code, drawn_bond_code
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, Graph, estimate_implicit_hydrogens
 
 ATOM_STEREO = {Chem.ChiralType.CHI_TETRAHEDRAL_CW: FIRST, Chem.ChiralType.CHI_TETRAHEDRAL_CCW: SECOND}
@@ -19,6 +19,8 @@ BOND_STEREO = {
 }
 BOND_ORDER = {Chem.BondType.DOUBLE: 2, Chem.BondType.TRIPLE: 3}
 UNKNOWN_PARITY = 3
+# Coordinates of mol blocks are multiples of this
+PRECISION = 1e-4
 
 
 class ConformerGenerationError(ValueError):
@@ -42,6 +44,19 @@ def set_coordinates(mol: Chem.Mol, coords: list[Point], is_3d: bool = True) -> N
     mol.AddConformer(conformer, assignId=True)
 
 
+def get_coordinates(mol: Chem.Mol) -> list[Point]:
+    """Get the coordinates of a molecule, rounded as in mol blocks if they come from one."""
+    if not mol.GetNumConformers():
+        return []
+    return [tuple(_restore(value) for value in point) for point in mol.GetConformer().GetPositions().tolist()]
+
+
+def _restore(value: float) -> float:
+    """Round a coordinate as in mol blocks if it comes from one."""
+    restored = round(value / PRECISION) * PRECISION
+    return restored if abs(restored - value) < 1e-9 else value
+
+
 def convert(mol: Chem.Mol) -> Graph:
     """Convert a molecule to a graph with explicit hydrogens, those that are added coming last."""
     original, mol = mol, Chem.Mol(mol)
@@ -61,7 +76,7 @@ def convert(mol: Chem.Mol) -> Graph:
     }
     # Or marked as such in a mol block
     unknown.update(atom.GetIdx() for atom in mol.GetAtoms() if _parity(atom) == UNKNOWN_PARITY)
-    points = mol.GetConformer().GetPositions().tolist() if mol.GetNumConformers() else []
+    points = get_coordinates(mol)
     mol = Chem.AddHs(mol)
     graph = Graph()
     for atom in mol.GetAtoms():
@@ -90,29 +105,42 @@ def _parity(atom: Chem.Atom) -> int:
 
 def _bond_stereo(graph: Graph, bond: Chem.Bond, points: list[Point]) -> int:
     """Get the stereo code of a bond, relative to the first other neighbor of its atoms."""
-    code = BOND_STEREO.get(bond.GetStereo(), NO_STEREO)
-    if code == NO_STEREO and points and _can_be_drawn(graph, bond.GetIdx()):
-        # Bonds with identical substituents are kept as they were drawn
-        start, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        first = next((nbr for nbr in graph.neighbors(start) if nbr != end), None)
-        second = next((nbr for nbr in graph.neighbors(end) if nbr != start), None)
-        if first is not None and second is not None and max(first, second) < len(points):
-            return double_bond_code(*(points[atom] for atom in (first, start, end, second)))
+    if _is_crossed(bond):
+        return EITHER
+    code, ends = BOND_STEREO.get(bond.GetStereo(), NO_STEREO), graph.ends[bond.GetIdx()]
+    is_2d = bool(points) and not bond.GetOwningMol().GetConformer().Is3D()
+    # Bonds of 2D mol blocks, and those with identical substituents, are kept as they were drawn
+    if points and (code == NO_STEREO or (is_2d and bond.HasProp("_MolFileBondType"))):
+        neighbors = [
+            [nbr for nbr in graph.neighbors(atom) if nbr != other and nbr < len(points)]
+            for atom, other in (ends, ends[::-1])
+        ]
+        if not _can_be_drawn(graph, bond.GetIdx(), neighbors):
+            return NO_STEREO
+        if is_2d:
+            return drawn_bond_code(points, ends, neighbors)
+        return double_bond_code(*(points[atom] for atom in (neighbors[0][0], *ends, neighbors[1][0])))
     if code in (FIRST, SECOND):
-        first, second = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
-        for atom, other, reference in zip((first, second), (second, first), bond.GetStereoAtoms(), strict=True):
+        for atom, other, reference in zip(ends, ends[::-1], bond.GetStereoAtoms(), strict=True):
             if next(nbr for nbr in graph.neighbors(atom) if nbr != other) != reference:
                 code = 5 - code
     return code
 
 
-def _can_be_drawn(graph: Graph, bond: int) -> bool:
+def _is_crossed(bond: Chem.Bond) -> bool:
+    """Tell if a double bond is drawn crossed, which RDKit only keeps as a property of the mol block."""
+    marks = (("_MolFileBondStereo", 3), ("_MolFileBondCfg", 2))
+    return bond.GetBondType() == Chem.BondType.DOUBLE and (
+        bond.GetBondDir() == Chem.BondDir.EITHERDOUBLE
+        or any(bond.HasProp(name) and bond.GetIntProp(name) == value for name, value in marks)
+    )
+
+
+def _can_be_drawn(graph: Graph, bond: int, neighbors: list[list[int]]) -> bool:
     """Tell if a double bond may have a configuration, unlike those of cumulenes and sulfoximines."""
     return graph.order[bond] == 2 and all(
-        graph.degree(atom) < 4
-        and graph.stereo[atom] == NO_STEREO
-        and all(graph.order[other] == 1 for other in graph.bonds[atom] if other != bond)
-        for atom in graph.ends[bond]
+        0 < len(nbrs) < 3 and graph.stereo[atom] == NO_STEREO and graph.order[graph.bond_between(atom, nbrs[0])] == 1
+        for atom, nbrs in zip(graph.ends[bond], neighbors, strict=True)
     )
 
 
