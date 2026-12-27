@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, SP2, Graph
+from papyrus_conformers.rng import SubtractiveRandom
 
 EPSILON = 2.220446049250313e-16
 PI = 3.14159
@@ -241,6 +242,7 @@ def valence_vectors(
     skip_hydrogens: bool = True,
     skip_templates: bool = True,
     bulk: Callable[[int], int] | None = None,
+    random: SubtractiveRandom | None = None,
 ) -> list[Point]:
     """Get ideal positions for the neighbors of an atom that are not placed yet.
 
@@ -250,6 +252,7 @@ def valence_vectors(
     :param skip_hydrogens: should hydrogens be considered as not placed
     :param skip_templates: should placeholders be considered as not placed
     :param bulk: function ranking the bulk of the neighbors, the bulkiest being placed trans
+    :param random: generator of the directions of the fifth and next neighbors, which are left out without it
     """
     placed, missing = [], []
     for nbr in graph.neighbors(atom):
@@ -265,7 +268,12 @@ def valence_vectors(
         return _linear_vectors(graph, atom, placed, length)
     if hybrid in (SP, SP2):
         return _trigonal_vectors(graph, atom, placed, missing, length, bulk)
-    return _tetrahedral_vectors(graph, atom, placed, length)
+    vectors = _tetrahedral_vectors(graph, atom, placed, length)
+    if random is not None:
+        for _ in range(graph.degree(atom) - len(placed) - len(vectors)):
+            direction = random.uniform(-0.5, 0.5), random.uniform(-0.5, 0.5), random.uniform(-0.5, 0.5)
+            vectors.append(add(graph.coords[atom], set_length(direction)))
+    return vectors
 
 
 def _fit_directions(

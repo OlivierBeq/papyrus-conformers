@@ -66,14 +66,24 @@ with Chem.SDMolSupplier("input.sdf") as supplier, Chem.SDWriter("output.sdf") as
             print(f"Skipped: {e}")
 ```
 
+Atoms with more than 4 neighbors, e.g. in hexafluorophosphates, get random directions. Each molecule gets its own by default, whatever the ones processed before. To draw them one after the other for a whole file, share a generator:
+
+```python
+from papyrus_conformers import SubtractiveRandom
+
+random = SubtractiveRandom()
+mols_3d = [generate_3d(mol, random=random) for mol in mols]
+```
+
 ## API
 
-### `generate_3d(mol, add_hs=False)`
+### `generate_3d(mol, add_hs=False, random=None)`
 
 | Parameter | Description |
 |---|---|
 | `mol` | RDKit molecule, with or without coordinates. |
 | `add_hs` | Keep the hydrogens added for the calculation in the returned molecule. |
+| `random` | `SubtractiveRandom` generator to share between molecules, a new one by default. |
 
 Returns a copy of the molecule with a single 3D conformer.
 

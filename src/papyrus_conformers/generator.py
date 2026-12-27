@@ -12,9 +12,10 @@ from papyrus_conformers.conversion import ConformerGenerationError, convert, rem
 from papyrus_conformers.finishing import finish
 from papyrus_conformers.graph import Graph
 from papyrus_conformers.perception import Perception, smallest_ring_sizes
+from papyrus_conformers.rng import SubtractiveRandom
 
 
-def generate_3d(mol: Chem.Mol, add_hs: bool = False) -> Chem.Mol:
+def generate_3d(mol: Chem.Mol, add_hs: bool = False, random: SubtractiveRandom | None = None) -> Chem.Mol:
     """Calculate the 3D coordinates of a molecule, discarding any existing 2D or 3D coordinates.
 
     The molecule is divided into chains and ring systems, 3D coordinates are generated for each of these fragments
@@ -24,13 +25,15 @@ def generate_3d(mol: Chem.Mol, add_hs: bool = False) -> Chem.Mol:
 
     :param mol: molecule to generate the coordinates of, left untouched
     :param add_hs: should the hydrogens added for the calculation be kept in the returned molecule
+    :param random: generator to share between molecules, only used by atoms with more than 4 neighbors, a new one by
+        default
     :return: a copy of the molecule with a single 3D conformer
     :raises ConformerGenerationError: if the molecule is not valid or its coordinates cannot be generated
     """
     if mol is None or mol.GetNumAtoms() == 0:
         raise ValueError("Cannot generate the coordinates of an empty molecule")
     graph = convert(mol)
-    build_coordinates(graph)
+    build_coordinates(graph, random)
     if not all(math.isfinite(value) for point in graph.coords for value in point):
         raise ConformerGenerationError("Coordinates are not finite")
     result = Chem.Mol(mol)
@@ -47,12 +50,13 @@ def generate_3d(mol: Chem.Mol, add_hs: bool = False) -> Chem.Mol:
     return result
 
 
-def build_coordinates(graph: Graph) -> None:
+def build_coordinates(graph: Graph, random: SubtractiveRandom | None = None) -> None:
     """Set the coordinates of a graph with explicit hydrogens."""
+    random = random or SubtractiveRandom()
     heavy = remove_hydrogens(graph)
-    Builder(heavy).build()
+    Builder(heavy, random).build()
     sizes = smallest_ring_sizes(graph, Perception(graph).rings)
     for atom, origin in enumerate(heavy.origin):
         graph.coords[origin] = heavy.coords[atom]
         graph.hybrid[origin] = heavy.hybrid[atom]
-    finish(graph, sizes)
+    finish(graph, sizes, random)

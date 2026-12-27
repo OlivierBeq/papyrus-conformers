@@ -8,15 +8,15 @@ import pytest
 from rdkit import Chem
 from rdkit.Chem import AllChem
 
-from papyrus_conformers import kernels, trigonometry
+from papyrus_conformers import generate_3d, kernels, trigonometry
 from papyrus_conformers.builder import Builder, linear_bond_code
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
-from papyrus_conformers.geometry import double_bond_code, tetrahedral_code
-from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND
+from papyrus_conformers.geometry import double_bond_code, tetrahedral_code, valence_vectors
+from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP3
 from papyrus_conformers.perception import Perception, is_unsaturated
 from papyrus_conformers.rng import SubtractiveRandom
 
@@ -212,6 +212,23 @@ def test_placeholders_are_new_atoms():
     builder.add_templates(ring, skip_ring_bonds=True)
     assert ring.number[-1] == TEMPLATE
     assert ring.isotope[-1] == 0
+
+
+def test_fifth_neighbor():
+    mol = Chem.MolFromSmiles("C[PH](C)(C)C")
+    first, second = (generate_3d(mol, add_hs=True).GetConformer().GetPositions() for _ in range(2))
+    assert np.array_equal(first, second)
+    random = SubtractiveRandom()
+    first, second = (generate_3d(mol, add_hs=True, random=random).GetConformer().GetPositions() for _ in range(2))
+    assert not np.allclose(first, second)
+
+
+def test_directions_of_fifth_neighbor():
+    graph = convert(Chem.MolFromSmiles("C[PH](C)(C)C"))
+    graph.hybrid[1] = SP3
+    assert valence_vectors(graph, 1) == []
+    (vector,) = valence_vectors(graph, 1, random=SubtractiveRandom())
+    assert math.dist(vector, graph.coords[1]) == pytest.approx(1.0)
 
 
 def test_local_minimization():

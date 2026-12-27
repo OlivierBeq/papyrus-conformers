@@ -3,12 +3,13 @@
 """Subtractive random number generator."""
 
 MASK = 0xFFFFFFFF
+VALENCE_SEED = 0x65129B6
 
 
 class SubtractiveRandom:
     """Lagged Fibonacci generator of 55 words, on wrapping 32-bit integers."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int = VALENCE_SEED) -> None:
         """Seed the generator."""
         state = [0] * 55
         current, previous, index = 1, seed & MASK, 0

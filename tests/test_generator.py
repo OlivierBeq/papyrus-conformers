@@ -187,7 +187,7 @@ def test_invalid_molecule(smiles, message):
 
 
 def test_infinite_coordinates(monkeypatch):
-    def fail(graph):
+    def fail(graph, random):
         graph.coords[0] = (float("nan"), 0.0, 0.0)
 
     monkeypatch.setattr("papyrus_conformers.generator.build_coordinates", fail)

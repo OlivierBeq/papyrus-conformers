@@ -19,6 +19,7 @@ from papyrus_conformers.geometry import (
 )
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, Graph, estimate_implicit_hydrogens
 from papyrus_conformers.perception import Perception, smallest_ring_sizes
+from papyrus_conformers.rng import SubtractiveRandom
 from papyrus_conformers.trigonometry import cos_sin
 
 RING_LENGTH = 1.5
@@ -28,12 +29,14 @@ RING_TURN = 6.28318
 class Builder:
     """Builds the coordinates of the heavy atoms of a molecule."""
 
-    def __init__(self, graph: Graph) -> None:
+    def __init__(self, graph: Graph, random: SubtractiveRandom | None = None) -> None:
         """Perceive the molecule.
 
         :param graph: molecule without hydrogens
+        :param random: generator of the directions of the fifth and next neighbors of atoms
         """
         self.graph = graph
+        self.random = random
         self.perception = Perception(graph)
         self.ring_bonds = self.perception.ring_bonds
         self.ring_sizes = smallest_ring_sizes(graph, self.perception.smallest_rings)
@@ -170,7 +173,7 @@ class Builder:
         """Place the placeholders around an atom."""
         self._order_bonds(part, atom)
         part.implicit[atom] = estimate_implicit_hydrogens(part, atom)
-        vectors = valence_vectors(part, atom, bulk=lambda nbr: self._bulk(part.origin[nbr]))
+        vectors = valence_vectors(part, atom, bulk=lambda nbr: self._bulk(part.origin[nbr]), random=self.random)
         templates = [nbr for nbr in part.neighbors(atom) if part.number[nbr] == TEMPLATE]
         for nbr, vector in zip(templates, vectors, strict=False):
             part.coords[nbr] = vector

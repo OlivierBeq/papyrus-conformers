@@ -6,6 +6,7 @@ from papyrus_conformers.builder import atom_code, check_bond_stereo, ideal_lengt
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.geometry import add, norm, normalize, scale, subtract, valence_vectors
 from papyrus_conformers.graph import FIRST, SECOND, Graph
+from papyrus_conformers.rng import SubtractiveRandom
 
 BUMP_ENERGY = 100.0
 BUMP_ITERATIONS = 200
@@ -13,13 +14,14 @@ ITERATIONS = 1000
 LOCAL_RADIUS = 7
 
 
-def finish(graph: Graph, ring_sizes: list[int]) -> None:
+def finish(graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None = None) -> None:
     """Place the hydrogens of a molecule and clean it up.
 
     :param graph: molecule, whose heavy atoms have been placed
     :param ring_sizes: size of the smallest ring of each bond, 0 if it is acyclic
+    :param random: generator of the directions of the fifth and next neighbors of atoms
     """
-    place_hydrogens(graph, ring_sizes)
+    place_hydrogens(graph, ring_sizes, random)
     iterations = BUMP_ITERATIONS if relieve_bumps(graph) else ITERATIONS
     check_bond_stereo(graph, graph, ring_sizes)
     if not check_atom_stereo(graph, iterations):
@@ -28,7 +30,7 @@ def finish(graph: Graph, ring_sizes: list[int]) -> None:
     ForceField(graph).minimize(0)
 
 
-def place_hydrogens(graph: Graph, ring_sizes: list[int]) -> None:
+def place_hydrogens(graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None = None) -> None:
     """Place hydrogens along the free directions around their neighbors."""
 
     def bulk(atom: int) -> int:
@@ -38,7 +40,7 @@ def place_hydrogens(graph: Graph, ring_sizes: list[int]) -> None:
         hydrogens = [nbr for nbr in graph.neighbors(atom) if graph.is_hydrogen(nbr)]
         if not hydrogens or graph.is_hydrogen(atom):
             continue
-        vectors = valence_vectors(graph, atom, bulk=bulk)
+        vectors = valence_vectors(graph, atom, bulk=bulk, random=random)
         center = graph.coords[atom]
         for i, hydrogen in enumerate(hydrogens if vectors else []):
             direction = subtract(vectors[min(i, len(vectors) - 1)], center)
