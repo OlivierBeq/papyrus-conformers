@@ -58,5 +58,4 @@ def build_coordinates(graph: Graph, random: SubtractiveRandom | None = None) -> 
     sizes = smallest_ring_sizes(graph, Perception(graph).rings)
     for atom, origin in enumerate(heavy.origin):
         graph.coords[origin] = heavy.coords[atom]
-        graph.hybrid[origin] = heavy.hybrid[atom]
     finish(graph, sizes, random)

@@ -231,6 +231,13 @@ def test_directions_of_fifth_neighbor():
     assert math.dist(vector, graph.coords[1]) == pytest.approx(1.0)
 
 
+def test_hydrogen_of_phosphorus():
+    mol = generate_3d(Chem.MolFromSmiles("CO[PH](=O)O"), add_hs=True)
+    distances = Chem.Get3DDistanceMatrix(mol)
+    hydrogen = next(a for a in mol.GetAtomWithIdx(2).GetNeighbors() if a.GetAtomicNum() == 1)
+    assert distances[2, hydrogen.GetIdx()] < 1.6
+
+
 def test_local_minimization():
     graph = convert(Chem.MolFromSmiles("CCCCCCCCCCCC[C@H](F)Cl"))
     build_coordinates(graph)
