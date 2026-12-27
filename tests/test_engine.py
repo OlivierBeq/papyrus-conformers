@@ -9,9 +9,10 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from papyrus_conformers import kernels, trigonometry
-from papyrus_conformers.builder import linear_bond_code
+from papyrus_conformers.builder import Builder, linear_bond_code
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
+from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
 from papyrus_conformers.geometry import double_bond_code, tetrahedral_code
@@ -197,6 +198,14 @@ def test_descend():
     assert np.allclose(*results, atol=1e-6)
     before, after = (kernels.total_energy.py_func(x, *terms, np.zeros_like(x)) for x in (start, results[0]))
     assert after < before
+
+
+def test_placeholders_are_new_atoms():
+    builder = Builder(heavy_graph("[13CH3]C1CCCCC1"))
+    ring = builder.build_ring(builder.perception.rings[0])
+    builder.add_templates(ring, skip_ring_bonds=True)
+    assert ring.number[-1] == TEMPLATE
+    assert ring.isotope[-1] == 0
 
 
 def test_local_minimization():

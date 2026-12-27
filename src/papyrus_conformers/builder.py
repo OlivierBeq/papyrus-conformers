@@ -160,9 +160,7 @@ class Builder:
                 if allowed is not None and nbr not in allowed:
                     continue
                 present.add(nbr)
-                new = part.copy_atom(graph, nbr)
-                part.number[new], part.origin[new], part.stereo[new] = TEMPLATE, nbr, NO_STEREO
-                part.hybrid[new] = part.hybrid[atom]
+                new = part.add_atom(TEMPLATE, origin=nbr, hybrid=part.hybrid[atom])
                 part.add_bond(atom, new, graph.order[bond], graph.bond_stereo[bond], graph.aromatic[bond])
                 added = True
             if added:
@@ -247,7 +245,7 @@ class Builder:
 
 def _minimize(part: Graph) -> None:
     """Minimize a part of the molecule, whose hydrogens are counted as if it were a whole and neutral one."""
-    part.charge = [0] * len(part)
+    part.charge, part.radical = [0] * len(part), [0] * len(part)
     for atom in range(len(part)):
         part.implicit[atom] = estimate_implicit_hydrogens(part, atom)
     ForceField(part).minimize(1000)
