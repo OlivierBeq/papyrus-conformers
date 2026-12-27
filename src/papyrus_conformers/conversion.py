@@ -17,6 +17,7 @@ BOND_STEREO = {
     Chem.BondStereo.STEREOTRANS: SECOND,
 }
 BOND_ORDER = {Chem.BondType.DOUBLE: 2, Chem.BondType.TRIPLE: 3}
+UNKNOWN_PARITY = 3
 
 
 class ConformerGenerationError(ValueError):
@@ -40,6 +41,8 @@ def convert(mol: Chem.Mol) -> Graph:
         for info in Chem.FindPotentialStereo(mol, cleanIt=False)
         if info.type == Chem.StereoType.Atom_Tetrahedral and info.specified == Chem.StereoSpecified.Unknown
     }
+    # Or marked as such in a mol block
+    unknown.update(atom.GetIdx() for atom in mol.GetAtoms() if _parity(atom) == UNKNOWN_PARITY)
     points = mol.GetConformer().GetPositions().tolist() if mol.GetNumConformers() else []
     mol = Chem.AddHs(mol)
     graph = Graph()
@@ -60,6 +63,11 @@ def convert(mol: Chem.Mol) -> Graph:
     for bond in mol.GetBonds():
         graph.bond_stereo[bond.GetIdx()] = _bond_stereo(graph, bond, points)
     return graph
+
+
+def _parity(atom: Chem.Atom) -> int:
+    """Get the parity of an atom in the mol block it was read from."""
+    return atom.GetIntProp("molParity") if atom.HasProp("molParity") else 0
 
 
 def _bond_stereo(graph: Graph, bond: Chem.Bond, points: list[Point]) -> int:

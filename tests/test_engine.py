@@ -200,6 +200,12 @@ def test_descend():
     assert after < before
 
 
+def test_undefined_parity():
+    mol = Chem.MolFromSmiles("CC(F)O")
+    mol.GetAtomWithIdx(0).SetIntProp("molParity", 3)
+    assert convert(mol).stereo[0] == EITHER
+
+
 def test_placeholders_are_new_atoms():
     builder = Builder(heavy_graph("[13CH3]C1CCCCC1"))
     ring = builder.build_ring(builder.perception.rings[0])
