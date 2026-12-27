@@ -77,6 +77,9 @@ def convert(mol: Chem.Mol) -> Graph:
     # Or marked as such in a mol block
     unknown.update(atom.GetIdx() for atom in mol.GetAtoms() if _parity(atom) == UNKNOWN_PARITY)
     points = get_coordinates(mol)
+    if not any(value for point in points for value in point):
+        # Mol block without coordinates
+        points = []
     mol = Chem.AddHs(mol)
     graph = Graph()
     for atom in mol.GetAtoms():

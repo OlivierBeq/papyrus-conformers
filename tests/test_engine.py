@@ -288,6 +288,16 @@ def test_acids(smiles, atom, expected):
     assert is_acid(convert(Chem.MolFromSmiles(smiles)), atom) == expected
 
 
+@pytest.mark.parametrize(("smiles", "code"), [("C/C=C/C", SECOND), ("C/C=C\\C", FIRST)])
+def test_mol_block_without_coordinates(smiles, code):
+    mol = Chem.MolFromSmiles(smiles)
+    empty = Chem.MolFromMolBlock(Chem.MolToMolBlock(mol))
+    empty.GetConformer().SetPositions(np.zeros((4, 3)))
+    empty.GetBondWithIdx(1).SetStereoAtoms(0, 3)
+    empty.GetBondWithIdx(1).SetStereo(mol.GetBondWithIdx(1).GetStereo())
+    assert convert(empty).bond_stereo[1] == code
+
+
 def test_hydrogen_of_phosphorus():
     mol = generate_3d(Chem.MolFromSmiles("CO[PH](=O)O"), add_hs=True)
     distances = Chem.Get3DDistanceMatrix(mol)
