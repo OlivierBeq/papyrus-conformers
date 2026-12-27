@@ -11,7 +11,8 @@ import llvmlite.binding
 import numba
 import numpy as np
 
-INTEL_PACKAGE = "intel-cmplr-lib-rt"
+# Later versions of the library do not have the same rounding errors
+INTEL_PACKAGE = "icc_rt"
 INTEL_LIBRARIES = "libmmd.dll", "libimf.so"
 STEPS = 64
 SPLITTER = 134217729.0

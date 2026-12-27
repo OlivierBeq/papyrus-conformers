@@ -29,7 +29,7 @@ classifiers = [
 ]
 keywords = ["cheminformatics", "conformer", "3D coordinates", "rdkit", "papyrus"]
 dependencies = [
-    "intel-cmplr-lib-rt; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
+    "icc_rt<2020; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
     "llvmlite",
     "numba",
     "numpy",
