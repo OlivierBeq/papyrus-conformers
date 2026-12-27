@@ -9,6 +9,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from papyrus_conformers import kernels, trigonometry
+from papyrus_conformers.builder import linear_bond_code
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.forcefield import ForceField
@@ -77,6 +78,23 @@ def test_codes_of_flat_atoms():
     assert tetrahedral_code([x, y, (-1.0, -1.0, 0.0)], origin) == EITHER
     assert double_bond_code(y, origin, origin, x) == EITHER
     assert double_bond_code((-1.0, 0.0, 0.0), origin, x, (2.0, 0.0, 0.0)) == EITHER
+
+
+@pytest.mark.parametrize(
+    ("smiles", "coords", "code"),
+    [
+        ("CC=CC", [(-1, 0), (0, 0), (1, 0), (2, 0)], SECOND),
+        ("CC=CC", [(-1, 0), (0, 0), (1, 0), (1.5, 1)], SECOND),
+        ("CC=CC", [(-1, 0), (0, 0), (1, 0), (0.5, 1)], FIRST),
+        ("CC=CC", [(-0.5, 1), (0, 0), (1, 0), (1.5, 1)], EITHER),
+        ("CC=C(C)C", [(-1, 0), (0, 0), (1, 0), (1.5, 1), (1, -1)], SECOND),
+        ("CC=C(C)C", [(-1, 0), (0, 0), (1, 0), (1, 1), (1.5, -1)], FIRST),
+    ],
+)
+def test_codes_of_linear_bonds(smiles, coords, code):
+    graph = heavy_graph(smiles)
+    graph.coords = [(float(x), float(y), 0.0) for x, y in coords]
+    assert linear_bond_code(graph, graph.bond_between(1, 2), 0, 3) == code
 
 
 @pytest.mark.parametrize(("smiles", "bond", "drawn"), [("CC(C)=NC", 2, True), ("CS(N)(=O)=NC", 3, False)])
