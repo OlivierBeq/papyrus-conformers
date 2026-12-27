@@ -16,7 +16,7 @@ from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
 from papyrus_conformers.geometry import double_bond_code, tetrahedral_code
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND
-from papyrus_conformers.perception import Perception
+from papyrus_conformers.perception import Perception, is_unsaturated
 from papyrus_conformers.rng import SubtractiveRandom
 
 
@@ -34,6 +34,8 @@ def heavy_graph(smiles):
         # The outer ring of both 6-membered rings is not larger than the macrocycle
         ("C1CCCCCCCCCCC1C1CCC2CCCCC2C1", [6, 6, 12]),
         ("C1CC2(CCCCCCCCCCC2)CC2CCCCC12", [6, 6, 10, 12]),
+        ("C12C3C4C1C5C2C3C45", [4] * 6),
+        ("C1C2CC3CC1CC(C2)C3", [6] * 4),
     ],
 )
 def test_rings(smiles, sizes):
@@ -69,6 +71,15 @@ def test_aromaticity(smiles, aromatic):
     graph = heavy_graph(smiles)
     ring_bonds = Perception(graph).ring_bonds
     assert all(graph.aromatic[bond] == aromatic for bond in ring_bonds)
+
+
+@pytest.mark.parametrize(
+    ("smiles", "unsaturated"), [("C1CP(=O)(C)C(=O)C1", False), ("C1CC(=O)[P-]1(C)C", True), ("C1CC(=O)NC1", False)],
+)
+def test_conjugated_bonds(smiles, unsaturated):
+    graph = heavy_graph(smiles)
+    ring_bonds = Perception(graph).ring_bonds
+    assert any(is_unsaturated(graph, bond, ring_bonds) for bond in ring_bonds) == unsaturated
 
 
 def test_stereo_codes():

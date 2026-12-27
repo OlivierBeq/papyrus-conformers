@@ -9,6 +9,8 @@ from papyrus_conformers.graph import SP, SP2, SP3, Graph, valence_type
 
 PNICTOGENS_WITH_VALENCE = (15, 83)
 CHALCOGENS = (16, 34, 52)
+WITH_LONE_PAIRS = (7, 8, 15, 16, 33, 34, 52, 83)
+HETEROATOMS = (7, 8, 15, 16)
 
 
 class Perception:
@@ -43,26 +45,25 @@ class Perception:
         return rings
 
     def _complete_rings(self, rings: list[frozenset[int]], count: int) -> None:
-        """Add the smallest rings independent from those found, for systems such as cages."""
-        basis: dict[int, int] = {}
-
-        def is_independent(ring: frozenset[int]) -> bool:
-            vector = sum(1 << bond for bond in ring)
-            while vector:
-                top = vector.bit_length() - 1
-                if top not in basis:
-                    basis[top] = vector
-                    return True
-                vector ^= basis[top]
-            return False
-
-        for ring in rings:
-            is_independent(ring)
-        for ring in candidate_rings(self.graph, self.ring_bonds):
-            if len(rings) == count:
+        """Add the smallest rings not found yet one by one, for systems such as cages."""
+        graph, ring_bonds = self.graph, self.ring_bonds
+        while len(rings) < count:
+            best: frozenset[int] | None = None
+            for bond in sorted(ring_bonds):
+                ring = smallest_ring(graph, bond, ring_bonds)
+                if ring in rings:
+                    # Look for a way around the ring already found
+                    try:
+                        ring = smallest_ring(graph, bond, (ring_bonds - ring) | {bond})
+                    except ValueError:
+                        continue
+                    if ring in rings:
+                        continue
+                if best is None or len(ring) < len(best):
+                    best = ring
+            if best is None:
                 break
-            if ring not in rings and is_independent(ring):
-                rings.append(ring)
+            rings.append(best)
 
     def _find_additional_rings(self) -> list[frozenset[int]]:
         """Find the outer rings of fused systems that are not larger than the largest ring of their assembly."""
@@ -237,65 +238,16 @@ def smallest_ring(graph: Graph, bond: int, ring_bonds: set[int]) -> frozenset[in
     return frozenset(trace(first) | trace(second) | {bond, closure})
 
 
-def candidate_rings(graph: Graph, ring_bonds: set[int]) -> list[frozenset[int]]:
-    """Get rings made of a bond and the shortest paths from its ends to an atom, by increasing size."""
-    rings = {}
-    atoms = sorted({atom for bond in ring_bonds for atom in graph.ends[bond]})
-    for root in atoms:
-        via = {root: -1}
-        queue = deque([root])
-        while queue:
-            atom = queue.popleft()
-            for bond in graph.bonds[atom]:
-                nbr = graph.other(bond, atom)
-                if bond in ring_bonds and nbr not in via:
-                    via[nbr] = bond
-                    queue.append(nbr)
-        paths = {}
-        for atom in via:
-            path, current = set(), atom
-            while current != root:
-                path.add(via[current])
-                current = graph.other(via[current], current)
-            paths[atom] = path
-        for bond in sorted(ring_bonds):
-            first, second = graph.ends[bond]
-            if first in paths and second in paths and bond not in paths[first] and bond not in paths[second]:
-                if not paths[first] & paths[second]:
-                    rings.setdefault(frozenset(paths[first] | paths[second] | {bond}))
-    return sorted((ring for ring in rings if is_ring(graph, ring)), key=len)
-
-
-def is_ring(graph: Graph, bonds: frozenset[int]) -> bool:
-    """Tell if bonds form a single cycle."""
-    count: dict[int, int] = {}
-    for bond in bonds:
-        for atom in graph.ends[bond]:
-            count[atom] = count.get(atom, 0) + 1
-    return all(value == 2 for value in count.values()) and len(connected_bonds(graph, set(bonds))) == 1
-
-
-def lone_pairs(graph: Graph, atom: int) -> int:
-    """Get the number of lone pairs of an atom."""
-    kind = valence_type(graph.number[atom], graph.charge[atom])
-    electrons = {5: 3, 6: 4, 7: 5, 8: 6, 9: 7, 14: 4, 15: 5, 16: 6, 33: 5, 34: 6, 52: 6, 83: 5}.get(kind, 0)
-    used = graph.sum_bond_order(atom) + graph.implicit[atom] + (graph.radical[atom] == 2)
-    return max((electrons - used) // 2, 0)
-
-
 def pi_electrons(graph: Graph, atom: int, ring_bonds: set[int]) -> int:
     """Get the number of electrons an atom gives to the pi system of a ring."""
-    if graph.is_aromatic(atom):
-        return 1
-    doubles = [bond for bond in graph.bonds[atom] if graph.order[bond] == 2]
-    if doubles:
-        partner = graph.other(doubles[0], atom)
-        # Electronegative atoms outside of the ring keep the electrons of the double bond
-        is_withdrawing = doubles[0] not in ring_bonds and graph.number[partner] in (7, 8, 16)
-        return 0 if is_withdrawing and graph.number[atom] == 6 else 1
-    if any(graph.order[bond] == 3 for bond in graph.bonds[atom]):
-        return 1
-    return 2 if lone_pairs(graph, atom) else 0
+    if graph.degree(atom) >= 4 and graph.number[atom] != 15:
+        return 0
+    for bond in graph.bonds[atom]:
+        if graph.aromatic[bond] or (graph.order[bond] in (2, 3) and bond in ring_bonds):
+            return 1
+    kind = valence_type(graph.number[atom], graph.charge[atom])
+    has_pair = kind in WITH_LONE_PAIRS and graph.sum_bond_order(atom) + graph.implicit[atom] < 4
+    return 2 if has_pair else 0
 
 
 def is_valid_aromatic_atom(graph: Graph, atom: int) -> bool:
@@ -331,9 +283,21 @@ def is_valid_aromatic_atom(graph: Graph, atom: int) -> bool:
     return total <= 4
 
 
-def is_unsaturated(graph: Graph, bond: int) -> bool:
-    """Tell if a bond is aromatic, double or triple."""
-    return graph.aromatic[bond] or graph.order[bond] in (2, 3)
+def is_unsaturated(graph: Graph, bond: int, ring_bonds: set[int]) -> bool:
+    """Tell if a bond is aromatic, double, triple, or conjugated like that of an amide."""
+    if graph.aromatic[bond] or graph.order[bond] in (2, 3):
+        return True
+    first, second = graph.ends[bond]
+    if graph.number[first] not in HETEROATOMS:
+        first, second = second, first
+    used = graph.sum_bond_order(first) + graph.implicit[first] + graph.charge[first]
+    if graph.number[first] not in HETEROATOMS or used >= 4 or pi_electrons(graph, first, ring_bonds):
+        return False
+    for other in graph.bonds[second]:
+        nbr = graph.other(other, second)
+        if graph.order[other] == 2 and graph.number[nbr] in HETEROATOMS and ring_bonds.isdisjoint(graph.bonds[nbr]):
+            return True
+    return False
 
 
 def is_aromatic_ring(graph: Graph, ring: frozenset[int], ring_bonds: set[int]) -> bool | None:
@@ -341,7 +305,7 @@ def is_aromatic_ring(graph: Graph, ring: frozenset[int], ring_bonds: set[int]) -
     seen: set[int] = set()
     electrons = unsaturated = pairs = radicals = acceptors = 0
     for bond in sorted(ring):
-        unsat = is_unsaturated(graph, bond)
+        unsat = is_unsaturated(graph, bond, ring_bonds)
         unsaturated += unsat
         for position, atom in enumerate(graph.ends[bond]):
             if atom in seen:
@@ -359,12 +323,12 @@ def is_aromatic_ring(graph: Graph, ring: frozenset[int], ring_bonds: set[int]) -
             if count == 0:
                 if graph.number[atom] > 9 and position == 0:
                     others = [other for other in graph.bonds[atom] if other != bond and other in ring]
-                    if others and is_unsaturated(graph, others[0]):
+                    if others and is_unsaturated(graph, others[0], ring_bonds):
                         count = 1
                 if count == 0:
-                    # Carbocations accept electrons, boron does not
-                    is_acceptor = valence_type(graph.number[atom], graph.charge[atom]) in (5, 13, 31)
-                    if not is_acceptor or graph.number[atom] == 5:
+                    # Carbocations accept electrons, neutral boron does not
+                    charge = graph.charge[atom]
+                    if charge <= 0 or valence_type(graph.number[atom], charge) not in (5, 13, 31):
                         return None
                     acceptors += 1
             pairs += count > 1
