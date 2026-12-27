@@ -16,6 +16,7 @@ from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
 from papyrus_conformers.geometry import (
+    _sort_by_equatorial,
     can_have_configuration,
     double_bond_code,
     drawn_bond_code,
@@ -265,6 +266,17 @@ def test_directions_of_fifth_neighbor():
     assert valence_vectors(graph, 1) == []
     (vector,) = valence_vectors(graph, 1, random=SubtractiveRandom())
     assert math.dist(vector, graph.coords[1]) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("is_reversed", [True, False])
+def test_equatorial_position_without_dihedral(is_reversed):
+    graph = heavy_graph("CC1CCC1")
+    graph.number[0] = TEMPLATE
+    graph.coords[1], graph.coords[4] = (1.0, 1.0, -2.0), (0.0, 0.0, 0.0)
+    vectors = [(0.0, -1.0, 1.0), (0.0, 1.0, -1.0)][::-1 if is_reversed else 1]
+    expected = list(vectors)
+    _sort_by_equatorial(graph, 4, vectors)
+    assert vectors == expected
 
 
 def test_hydrogen_of_phosphorus():

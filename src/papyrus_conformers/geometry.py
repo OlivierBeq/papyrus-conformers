@@ -396,6 +396,9 @@ def _sort_by_equatorial(graph: Graph, atom: int, vectors: list[Point]) -> None:
     third = others[1] if others[0] == atom else others[0]
     if graph.number[third] == TEMPLATE and len(others) > 2:
         third = others[2]
+    if third == atom:
+        # No dihedral to compare
+        return
     coords = graph.coords
     scores = [abs(dihedral(vector, coords[atom], coords[second], coords[third])) for vector in vectors]
     if scores[1] > scores[0]:
