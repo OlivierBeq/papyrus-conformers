@@ -76,6 +76,27 @@ def test_charges_of_fragments():
     assert not any(builder.build_chain([0, 1, 4]).charge)
 
 
+@pytest.mark.parametrize(
+    ("smiles", "atom", "expected"),
+    [
+        ("CCC1(OC(CC2C1)(N(C)C)CC3C2)C3", 23, (0.061, -2.5029, 1.1448)),
+        ("O=C(C1(OC2C3)OC(CC3O1)C2)N4CCOCC4", 31, (6.4537, -0.3984, 2.3868)),
+    ],
+)
+def test_mirror_image_of_cages(smiles, atom, expected):
+    points = generate_3d(read_smiles(smiles), add_hs=True).GetConformer().GetPositions()
+    assert points[atom] == pytest.approx(np.array(expected), abs=2.5e-4)
+
+def test_minimize():
+    mol = generate_3d(read_smiles("OCC1CCCCC1"), add_hs=True)
+    points = mol.GetConformer().GetPositions()
+    moved = minimize(mol, 0).GetConformer().GetPositions()
+    heavy = [atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() > 1]
+    assert 0 < np.abs(moved - points)[heavy].max() <= 0.0005
+    assert np.abs(minimize(mol).GetConformer().GetPositions() - points)[heavy].max() > 0.0005
+    assert np.array_equal(mol.GetConformer().GetPositions(), points)
+
+
 def test_minimize_without_coordinates():
     with pytest.raises(ValueError, match="without 3D coordinates"):
         minimize(read_smiles("CCO"))

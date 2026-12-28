@@ -194,7 +194,8 @@ def superpose(
     for r, p in zip(reference, moving, strict=True):
         r, p = subtract(r, center_r), subtract(p, center_m)
         dx, dy, dz = subtract(r, tuple(dot(row, p) for row in rotation))
-        deviation = deviation + dx * dx + dy * dy + dz * dz
+        # The order of the sums decides between mirror images that fit equally well
+        deviation += dx * dx + dy * dy + dz * dz
     return [transform(point) for point in points], math.sqrt(deviation / len(reference))
 
 
