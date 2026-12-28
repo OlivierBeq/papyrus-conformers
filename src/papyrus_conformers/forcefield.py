@@ -10,6 +10,7 @@ from papyrus_conformers import kernels
 from papyrus_conformers.elements import covalent_radius, vdw_radius
 from papyrus_conformers.geometry import valence_vectors
 from papyrus_conformers.graph import NO_STEREO, SP, SP2, SP3, Graph
+from papyrus_conformers.perception import find_ring_bonds
 from papyrus_conformers.rng import SubtractiveRandom
 
 JITTER_SEED = 13579
@@ -196,12 +197,17 @@ def _terms(atoms: list, size: int, first: list, second: list) -> tuple[np.ndarra
 
 def update_carbon_hydrogens(graph: Graph) -> None:
     """Place again the hydrogens left out of the force field."""
+    ring_bonds = find_ring_bonds(graph)
+
+    def bulk(atom: int) -> int:
+        return 10 * graph.degree(atom) + sum(bond in ring_bonds for bond in graph.bonds[atom])
+
     for atom in range(len(graph)):
         if graph.number[atom] != 6 or graph.stereo[atom] != NO_STEREO:
             continue
         hydrogens = [nbr for nbr in graph.neighbors(atom) if graph.is_hydrogen(nbr)]
         if hydrogens:
-            vectors = valence_vectors(graph, atom, CARBON_HYDROGEN_LENGTH)
+            vectors = valence_vectors(graph, atom, CARBON_HYDROGEN_LENGTH, bulk=bulk)
             for hydrogen, vector in zip(hydrogens, vectors, strict=False):
                 graph.coords[hydrogen] = vector
 
