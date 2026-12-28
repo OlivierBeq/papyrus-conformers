@@ -5,7 +5,7 @@
 from papyrus_conformers.builder import atom_code, check_bond_stereo, ideal_length
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.geometry import add, norm, normalize, scale, subtract, valence_vectors
-from papyrus_conformers.graph import FIRST, SECOND, Graph
+from papyrus_conformers.graph import FIRST, SECOND, Graph, valence_type
 from papyrus_conformers.rng import SubtractiveRandom
 
 BUMP_ENERGY = 100.0
@@ -80,22 +80,26 @@ def _is_wrong(graph: Graph, atom: int) -> bool:
 
 def can_have_stereo(graph: Graph, atom: int) -> bool:
     """Tell if an atom can be a stereocenter, which some phosphorus and sulfur atoms cannot, e.g. those of acids."""
-    number, nbrs = graph.number[atom], graph.neighbors(atom)
-    if number not in PNICTOGENS + CHALCOGENS:
+    # Charged atoms follow the rules of the neutral element with as many electrons
+    kind, nbrs = valence_type(graph.number[atom], graph.charge[atom]), graph.neighbors(atom)
+    if kind == 7:
         return True
     if len(nbrs) - graph.explicit_hydrogens(atom) < 3:
         return False
-    # Charge-separated oxides are the same as those with a double bond
-    double = sum(
-        graph.order[bond] == 2 or (graph.charge[atom] > 0 and graph.number[nbr] == 8 and graph.charge[nbr] < 0)
-        for bond, nbr in zip(graph.bonds[atom], nbrs, strict=True)
-    )
-    single = len(nbrs) - double
-    if number == 15 and len(nbrs) == single == 3:
-        return True
+    orders = [graph.order[bond] for bond in graph.bonds[atom]]
+    single, double = orders.count(1), orders.count(2)
+    if kind in (6, 14) or graph.number[atom] == kind == 15 and len(nbrs) == 3:
+        if single == len(nbrs):
+            return True
+    if kind in CHALCOGENS:
+        is_bonded = single == 2 and double in (1, 2)
+    elif kind in PNICTOGENS:
+        is_oxide = graph.charge[atom] == 1 and any(graph.charge[nbr] == -1 for nbr in nbrs)
+        is_bonded = single in (2, 3) and double == 1 or single == 3 and is_oxide
+    else:
+        return False
     oxygens = [nbr for nbr in nbrs if graph.number[nbr] == 8]
     terminal = sum(all(n == atom or graph.is_hydrogen(n) for n in graph.neighbors(nbr)) for nbr in oxygens)
-    is_bonded = single == 2 and double in (1, 2) if number in CHALCOGENS else single in (2, 3) and double == 1
     return is_bonded and terminal < 2
 
 

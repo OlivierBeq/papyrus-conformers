@@ -291,6 +291,9 @@ def test_equatorial_position_without_dihedral(is_reversed):
         ("CS(=O)CC", 1, True),
         ("C[S+]([O-])CC", 1, True),
         ("C[S+](CC)CCC", 1, False),
+        ("CO[S+](=O)(C)CC", 2, True),
+        ("O[S+](=O)(C)CC", 1, False),
+        ("C[P+](CC)(CCC)CCCC", 1, True),
         ("CSC", 1, False),
     ],
 )
