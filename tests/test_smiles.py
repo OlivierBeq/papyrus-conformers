@@ -46,6 +46,15 @@ def test_invalid_smiles(smiles):
         read_smiles(smiles)
 
 
+@pytest.mark.parametrize(("smiles", "is_flat"), [("C=C[C+](C=C)C=C", False), ("C=CC(C=C)=C", True)])
+def test_carbocation(smiles, is_flat):
+    mol = read_smiles(smiles)
+    points = generate_3d(mol).GetConformer().GetPositions()
+    first, second, third = (points[nbr.GetIdx()] - points[2] for nbr in mol.GetAtomWithIdx(2).GetNeighbors())
+    volume = abs(np.dot(first, np.cross(second, third)))
+    assert (volume < 0.1) == is_flat
+
+
 def test_minimize_without_coordinates():
     with pytest.raises(ValueError, match="without 3D coordinates"):
         minimize(read_smiles("CCO"))

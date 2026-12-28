@@ -355,7 +355,8 @@ def hybridization(graph: Graph, atom: int) -> int:
         return False
 
     if charge != 0:
-        if all(graph.order[bond] == 1 for bond in bonds) and is_next_to((2, 3)):
+        is_single = all(graph.order[bond] == 1 for bond in bonds)
+        if degree < 3 and not (number == 7 and charge > 0) and is_single and is_next_to((2, 3)):
             return SP2
     elif number == 7 and is_next_to((2,)):
         return SP2
