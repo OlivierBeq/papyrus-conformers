@@ -6,7 +6,10 @@ import numpy as np
 import pytest
 from rdkit import Chem
 
-from papyrus_conformers import ConformerGenerationError, generate_3d, minimize, read_smiles
+from papyrus_conformers import ConformerGenerationError, SubtractiveRandom, generate_3d, minimize, read_smiles
+from papyrus_conformers.builder import Builder
+from papyrus_conformers.conversion import convert, remove_hydrogens
+from papyrus_conformers.perception import Perception
 
 
 @pytest.mark.parametrize(
@@ -53,6 +56,24 @@ def test_carbocation(smiles, is_flat):
     first, second, third = (points[nbr.GetIdx()] - points[2] for nbr in mol.GetAtomWithIdx(2).GetNeighbors())
     volume = abs(np.dot(first, np.cross(second, third)))
     assert (volume < 0.1) == is_flat
+
+
+@pytest.mark.parametrize(
+    ("smiles", "expected"), [("CNC(C)=O", True), ("CNC(=O)OC", True), ("CNC(=O)O", False), ("CNCC=O", False)],
+)
+def test_amide_nitrogen(smiles, expected):
+    assert convert(read_smiles(smiles)).is_amide_nitrogen(1) == expected
+
+
+def test_aromatic_sulfur_cation():
+    graph = convert(read_smiles("C1=CC=CC=[S+]1"))
+    Perception(graph)
+    assert all(graph.aromatic[:6])
+
+
+def test_charges_of_fragments():
+    builder = Builder(remove_hydrogens(convert(read_smiles("C[N+](C)(C)C1=CC=CC=C1"))), SubtractiveRandom())
+    assert not any(builder.build_chain([0, 1, 4]).charge)
 
 
 def test_minimize_without_coordinates():

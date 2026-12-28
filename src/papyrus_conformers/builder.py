@@ -78,7 +78,7 @@ class Builder:
         graph = self.graph
         members = {atom for bond in bonds for atom in graph.ends[bond]}
         stored = self._walk(members)
-        ring = graph.subgraph(stored, [])
+        ring = self._copy_atoms(stored)
         turn = RING_TURN / len(stored)
         radius = RING_LENGTH / math.sqrt((1.0 - cos_sin(turn)[0]) * 2.0)
         angle = turn + turn
@@ -118,7 +118,7 @@ class Builder:
 
     def build_chain(self, path: list[int]) -> Graph:
         """Build a chain as a planar zigzag."""
-        chain = self.graph.subgraph(path, [])
+        chain = self._copy_atoms(path)
         x, y, step = 0.0, 0.0, RING_LENGTH * 0.5
         for i in range(len(path)):
             if i > 0:
@@ -129,6 +129,12 @@ class Builder:
                 self._copy_bond(chain, i - 1, i)
             chain.coords[i] = (x, y, 0.0)
         return chain
+
+    def _copy_atoms(self, atoms: list[int]) -> Graph:
+        """Create a part of the molecule from its atoms, without their charges and radicals."""
+        part = self.graph.subgraph(atoms, [])
+        part.charge, part.radical = [0] * len(part), [0] * len(part)
+        return part
 
     def _copy_bond(self, part: Graph, first: int, second: int) -> None:
         """Add to a part of the molecule the bond between two of its atoms."""
@@ -249,8 +255,7 @@ class Builder:
 
 
 def _minimize(part: Graph) -> None:
-    """Minimize a part of the molecule, whose hydrogens are counted as if it were a whole and neutral one."""
-    part.charge, part.radical = [0] * len(part), [0] * len(part)
+    """Minimize a part of the molecule, whose hydrogens are counted as if it were a whole one."""
     for atom in range(len(part)):
         part.implicit[atom] = estimate_implicit_hydrogens(part, atom)
     ForceField(part).minimize(1000)

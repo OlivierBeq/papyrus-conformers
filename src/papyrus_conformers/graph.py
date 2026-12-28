@@ -117,16 +117,20 @@ class Graph:
         return any(self.aromatic[bond] for bond in self.bonds[atom])
 
     def is_amide_nitrogen(self, atom: int) -> bool:
-        """Tell if an atom is a nitrogen bonded to a carbon carrying a single, double-bonded, oxygen."""
+        """Tell if an atom is a nitrogen bonded to a carbonyl whose carbon has a single terminal oxygen."""
         if self.number[atom] != 7:
             return False
         for carbon in self.neighbors(atom):
             if self.number[carbon] != 6:
                 continue
             oxygens = [bond for bond in self.bonds[carbon] if self.number[self.other(bond, carbon)] == 8]
-            if len(oxygens) == 1 and self.order[oxygens[0]] == 2:
+            terminal = [bond for bond in oxygens if self._is_terminal(self.other(bond, carbon))]
+            if len(terminal) == 1 and any(self.order[bond] == 2 for bond in oxygens):
                 return True
         return False
+
+    def _is_terminal(self, atom: int) -> bool:
+        return self.degree(atom) - self.explicit_hydrogens(atom) == 1
 
     def subgraph(self, atoms: list[int], bonds: list[int]) -> "Graph":
         """Copy atoms and bonds to a new graph, in the given order, with indices in this one as origins."""

@@ -273,6 +273,8 @@ def is_valid_aromatic_atom(graph: Graph, atom: int) -> bool:
     if kind == 8:
         return graph.degree(atom) == 2 and double == 0
     if kind in PNICTOGENS_WITH_VALENCE:
+        if graph.degree(atom) == 2:
+            return double != graph.hydrogens(atom) and total <= 4
         if double == 1:
             return graph.degree(atom) == 4
         return total <= 4
