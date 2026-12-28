@@ -7,7 +7,7 @@ from rdkit.Geometry import Point3D
 
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.geometry import Point, can_have_configuration, double_bond_code, drawn_bond_code
-from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, Graph, estimate_implicit_hydrogens
+from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, Graph, estimate_implicit_hydrogens, is_metal
 
 ATOM_STEREO = {Chem.ChiralType.CHI_TETRAHEDRAL_CW: FIRST, Chem.ChiralType.CHI_TETRAHEDRAL_CCW: SECOND}
 BOND_STEREO = {
@@ -59,11 +59,7 @@ def _restore(value: float) -> float:
 
 def convert(mol: Chem.Mol) -> Graph:
     """Convert a molecule to a graph with explicit hydrogens, those that are added coming last."""
-    original, mol = mol, Chem.Mol(mol)
-    try:
-        Chem.SanitizeMol(mol)
-    except Chem.MolSanitizeException as e:
-        raise ConformerGenerationError(f"Could not sanitize the molecule: {e}") from e
+    original, mol = mol, _sanitize(mol)
     # Bond orders and charges are kept as they were given, as they change the coordinates
     if any(bond.GetIsAromatic() for bond in original.GetBonds()):
         original = Chem.Mol(mol)
@@ -99,6 +95,23 @@ def convert(mol: Chem.Mol) -> Graph:
     for bond in mol.GetBonds():
         graph.bond_stereo[bond.GetIdx()] = _bond_stereo(graph, bond, points)
     return graph
+
+
+def _sanitize(mol: Chem.Mol) -> Chem.Mol:
+    """Get a sanitized copy of a molecule, whatever the valence of its metals."""
+    problems = Chem.DetectChemistryProblems(mol)
+    has_metals = problems and all(
+        problem.GetType() == "AtomValenceException"
+        and is_metal(mol.GetAtomWithIdx(problem.GetAtomIdx()).GetAtomicNum())
+        for problem in problems
+    )
+    flags = Chem.SanitizeFlags.SANITIZE_ALL
+    mol = Chem.Mol(mol)
+    try:
+        Chem.SanitizeMol(mol, flags ^ Chem.SanitizeFlags.SANITIZE_PROPERTIES if has_metals else flags)
+    except Chem.MolSanitizeException as e:
+        raise ConformerGenerationError(f"Could not sanitize the molecule: {e}") from e
+    return mol
 
 
 def _parity(atom: Chem.Atom) -> int:

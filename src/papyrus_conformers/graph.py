@@ -170,14 +170,18 @@ def atom_valence(graph: Graph, atom: int, total: int) -> int:
     return next((value for value in valences if value >= total), valences[-1])
 
 
+def is_metal(number: int) -> bool:
+    """Tell if an element is a metal."""
+    is_transition = number != 1 and ELEMENTS[number][2] in range(1, 13)
+    return is_transition or number in (13, 31, 49, 50, 81, 82, 83) or 57 <= number <= 71
+
+
 def estimate_implicit_hydrogens(graph: Graph, atom: int) -> int:
     """Estimate the number of implicit hydrogens of an atom from its valence."""
     number, charge = graph.number[atom], graph.charge[atom]
     if number == 0 or number >= TEMPLATE:
         return 0
-    group = ELEMENTS[number][2]
-    is_metal = (group in range(1, 13) and number != 1) or number in (13, 31, 49, 50, 81, 82, 83) or 57 <= number <= 71
-    if is_metal and not (number == 13 and charge < 0):
+    if is_metal(number) and not (number == 13 and charge < 0):
         return 0
     total = graph.sum_bond_order(atom)
     if number == 1:
