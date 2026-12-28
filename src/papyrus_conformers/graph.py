@@ -15,7 +15,7 @@ class Graph:
 
     :ivar number: atomic numbers
     :ivar charge: formal charges
-    :ivar radical: radical codes (0 none, 1 or 3 two electrons, 2 one electron)
+    :ivar radical: radical codes (0 none, 1 or 3 two electrons, 2 one electron, 4 one electron ignored in rings)
     :ivar isotope: mass numbers, 0 for the natural abundance
     :ivar stereo: stereo codes of the atoms
     :ivar origin: indices of the atoms in the molecule this one derives from
@@ -185,5 +185,5 @@ def estimate_implicit_hydrogens(graph: Graph, atom: int) -> int:
     valence = atom_valence(graph, atom, total)
     if valence < 0:
         return 0
-    missing = {0: 0, 2: 1, 1: 2, 3: 2}[graph.radical[atom]]
+    missing = {0: 0, 2: 1, 4: 1, 1: 2, 3: 2}[graph.radical[atom]]
     return max(valence - total - missing, 0)

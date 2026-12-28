@@ -85,8 +85,8 @@ def convert(mol: Chem.Mol) -> Graph:
     for atom in mol.GetAtoms():
         if atom.GetAtomicNum() >= TEMPLATE:
             raise ConformerGenerationError(f"Element {atom.GetSymbol()} is not supported")
-        # Two unpaired electrons are described as a triplet
-        radical = {0: 0, 1: 2}.get(atom.GetNumRadicalElectrons(), 3)
+        # Two unpaired electrons are described as a triplet, single ones only change rings if read from a mol block
+        radical = {0: 0, 1: 2 if mol.HasProp("_MolFileInfo") else 4}.get(atom.GetNumRadicalElectrons(), 3)
         index = atom.GetIdx()
         charge = original.GetAtomWithIdx(index).GetFormalCharge() if index < original.GetNumAtoms() else 0
         stereo = EITHER if index in unknown else ATOM_STEREO.get(atom.GetChiralTag(), NO_STEREO)

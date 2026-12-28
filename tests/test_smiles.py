@@ -87,6 +87,16 @@ def test_mirror_image_of_cages(smiles, atom, expected):
     points = generate_3d(read_smiles(smiles), add_hs=True).GetConformer().GetPositions()
     assert points[atom] == pytest.approx(np.array(expected), abs=2.5e-4)
 
+@pytest.mark.parametrize(
+    ("smiles", "expected"),
+    [
+        ("C[C]1SC(C(NC=N)=O)=C(C)N1", (1.1535, -1.9061, -1.2667)),
+    ],
+)
+def test_positions(smiles, expected):
+    points = generate_3d(read_smiles(smiles), add_hs=True, random=SubtractiveRandom()).GetConformer().GetPositions()
+    assert points[0] == pytest.approx(np.array(expected), abs=2.5e-4)
+
 def test_minimize():
     mol = generate_3d(read_smiles("OCC1CCCCC1"), add_hs=True)
     points = mol.GetConformer().GetPositions()
