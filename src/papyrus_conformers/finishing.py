@@ -26,8 +26,6 @@ def finish(graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None
     check_bond_stereo(graph, graph, ring_sizes)
     if not check_atom_stereo(graph, iterations):
         check_bond_stereo(graph, graph, ring_sizes)
-    # Atoms are always slightly moved at the end
-    ForceField(graph).minimize(0)
 
 
 def place_hydrogens(graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None = None) -> None:

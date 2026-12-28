@@ -63,6 +63,24 @@ from papyrus_conformers import add_hydrogens
 mol_hs = add_hydrogens(mol)
 ```
 
+### SMILES
+
+RDKit reorders the bonds of SMILES and changes their Kekulé structures, on which coordinates depend. To keep them as they are written:
+
+```python
+from papyrus_conformers import read_smiles
+
+mol_3d = generate_3d(read_smiles("CC(=O)OC1C(C(=O)O)=CC=CC=1"), add_hs=True)
+```
+
+### Minimization
+
+```python
+from papyrus_conformers import minimize
+
+mol_min = minimize(mol_3d)
+```
+
 ### Many molecules
 
 Molecules that cannot be processed raise a `ConformerGenerationError`:
@@ -103,6 +121,14 @@ mols_3d = [generate_3d(mol, random=random) for mol in mols]
 Returns a copy of the molecule with a single 3D conformer.
 
 Raises `ConformerGenerationError` (a `ValueError`) if the molecule cannot be sanitized, contains elements beyond lawrencium or if its coordinates cannot be generated, and `ValueError` for empty molecules.
+
+### `read_smiles(smiles)`
+
+Returns the molecule with its bonds in the order of the SMILES, its Kekulé structure, and the configurations of all double bonds with `/` and `\`, even those with identical substituents. Its aromaticity is not perceived: call `Chem.SanitizeMol` on the result for that. Raises `ConformerGenerationError` if the SMILES is not valid.
+
+### `minimize(mol, max_iterations=1000)`
+
+Returns a copy of the molecule, whose energy was minimized from its 3D coordinates. It needs explicit hydrogens. Atoms are first moved by at most 0.0005 angstroms along each axis, even with `max_iterations=0`. Raises `ValueError` without 3D coordinates.
 
 ### `add_hydrogens(mol)`
 
