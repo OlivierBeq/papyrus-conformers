@@ -219,7 +219,8 @@ def tetrahedral_code(points: list[Point], center: Point) -> int:
     normal = cross(subtract(v[0], v[1]), subtract(v[2], v[1]))
     volume = dot(subtract(v[3], v[1]), normal)
     size = dot(normal, normal)
-    if size < EPSILON or volume * volume / size < 1e-5:
+    # The sign counts even if two neighbors are superposed
+    if math.sqrt(size) <= EPSILON or volume * volume / size < 1e-5:
         return EITHER
     return FIRST if volume < 0 else SECOND
 
