@@ -13,7 +13,7 @@ from papyrus_conformers.builder import Builder
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.elements import TEMPLATE
-from papyrus_conformers.finishing import is_acid
+from papyrus_conformers.finishing import can_have_stereo
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
 from papyrus_conformers.geometry import (
@@ -282,11 +282,20 @@ def test_equatorial_position_without_dihedral(is_reversed):
 
 
 @pytest.mark.parametrize(
-    ("smiles", "atom", "expected"), [("COP(=O)(O)OCC", 2, True), ("COP(=O)(C)OCC", 2, False), ("CS(=O)CC", 1, False)],
+    ("smiles", "atom", "expected"),
+    [
+        ("CC(N)O", 1, True),
+        ("COP(=O)(O)OCC", 2, False),
+        ("COP(=O)(C)OCC", 2, True),
+        ("CP(CC)CCC", 1, True),
+        ("CS(=O)CC", 1, True),
+        ("C[S+]([O-])CC", 1, True),
+        ("C[S+](CC)CCC", 1, False),
+        ("CSC", 1, False),
+    ],
 )
-def test_acids(smiles, atom, expected):
-    assert is_acid(convert(Chem.MolFromSmiles(smiles)), atom) == expected
-
+def test_can_have_stereo(smiles, atom, expected):
+    assert can_have_stereo(convert(Chem.MolFromSmiles(smiles)), atom) == expected
 
 @pytest.mark.parametrize(("smiles", "code"), [("C/C=C/C", SECOND), ("C/C=C\\C", FIRST)])
 def test_mol_block_without_coordinates(smiles, code):

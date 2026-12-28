@@ -10,6 +10,7 @@ from papyrus_conformers.conversion import ConformerGenerationError
 
 # Atoms, ring closures and branches
 TOKEN = re.compile(r"(\[[^\]]+\]|Br|Cl|[A-Za-z*])|(%\(\d+\)|%\d\d|\d)|([().])")
+TETRAHEDRAL = (Chem.ChiralType.CHI_TETRAHEDRAL_CCW, Chem.ChiralType.CHI_TETRAHEDRAL_CW)
 DIRECTIONS = (Chem.BondDir.ENDUPRIGHT, Chem.BondDir.ENDDOWNRIGHT)
 FLAGS = Chem.SanitizeFlags
 SANITIZE = FLAGS.SANITIZE_ALL ^ FLAGS.SANITIZE_SETAROMATICITY ^ FLAGS.SANITIZE_CLEANUP ^ FLAGS.SANITIZE_PROPERTIES
@@ -33,11 +34,12 @@ def read_smiles(smiles: str) -> Chem.Mol:
     mol = Chem.RWMol()
     for atom in parsed.GetAtoms():
         mol.AddAtom(atom)
-    for begin, end in _bond_order(smiles):
+    bonds, centers = _parse(smiles)
+    for begin, end in bonds:
         mol.AddBond(begin, end, parsed.GetBondBetweenAtoms(begin, end).GetBondType())
-    for atom in parsed.GetAtoms():
-        if atom.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED and _is_reordered(atom, mol):
-            mol.GetAtomWithIdx(atom.GetIdx()).InvertChirality()
+    for atom in mol.GetAtoms():
+        if atom.GetChiralTag() in TETRAHEDRAL:
+            atom.SetChiralTag(_chiral_tag(atom, *centers[atom.GetIdx()]))
     mol = mol.GetMol()
     try:
         Chem.SanitizeMol(mol, SANITIZE)
@@ -49,34 +51,46 @@ def read_smiles(smiles: str) -> Chem.Mol:
     return mol
 
 
-def _bond_order(smiles: str) -> list[tuple[int, int]]:
-    """Get the atoms of bonds in the order of a SMILES, those closing rings coming with their last atom."""
-    bonds, branches, rings = [], [], {}
-    previous, count = None, 0
+def _parse(smiles: str) -> tuple[list[tuple[int, int]], list[tuple[str, bool, list[int]]]]:
+    """Get the bonds of a SMILES in order, those closing rings coming with their last atom, and its atoms.
+
+    Atoms are given by their text, if they start a fragment, and their neighbors in the order they are written.
+    """
+    bonds, atoms, branches, rings = [], [], [], {}
+    previous = None
     for atom, ring, branch in TOKEN.findall(smiles.strip()):
         if atom:
+            index = len(atoms)
+            atoms.append((atom, previous is None, []))
             if previous is not None:
-                bonds.append((previous, count))
-            previous, count = count, count + 1
+                bonds.append((previous, index))
+                atoms[previous][2].append(index)
+                atoms[index][2].append(previous)
+            previous = index
         elif ring:
-            ring = int(ring.strip("%()"))
+            ring, nbrs = int(ring.strip("%()")), atoms[previous][2]
             if ring in rings:
-                bonds.append((previous, rings.pop(ring)))
+                other, position = rings.pop(ring)
+                bonds.append((previous, other))
+                nbrs.append(other)
+                atoms[other][2][position] = previous
             else:
-                rings[ring] = previous
+                rings[ring] = previous, len(nbrs)
+                nbrs.append(-1)
         elif branch == "(":
             branches.append(previous)
         else:
             previous = branches.pop() if branch == ")" else None
-    return bonds
+    return bonds, atoms
 
 
-def _is_reordered(atom: Chem.Atom, mol: Chem.Mol) -> bool:
-    """Tell if an odd number of swaps separates the neighbors of an atom in two molecules."""
-    before = [bond.GetOtherAtomIdx(atom.GetIdx()) for bond in atom.GetBonds()]
-    after = [bond.GetOtherAtomIdx(atom.GetIdx()) for bond in mol.GetAtomWithIdx(atom.GetIdx()).GetBonds()]
-    ranks = [before.index(nbr) for nbr in after]
-    return sum(rank > other for i, rank in enumerate(ranks) for other in ranks[i:]) % 2 == 1
+def _chiral_tag(atom: Chem.Atom, text: str, is_first: bool, written: list[int]) -> Chem.ChiralType:
+    """Get the configuration of an atom from its SMILES, RDKit being wrong for some sulfoniums."""
+    ranks = [written.index(bond.GetOtherAtomIdx(atom.GetIdx())) for bond in atom.GetBonds()]
+    swaps = sum(rank > other for i, rank in enumerate(ranks) for other in ranks[i:])
+    # The hydrogen or lone pair comes before the neighbors of the first atom, and after the first one of others
+    swaps += is_first and len(written) == 3
+    return TETRAHEDRAL[(swaps + ("@@" in text or "TH2" in text)) % 2]
 
 
 def _set_configuration(bond: Chem.Bond, parsed: Chem.Mol) -> None:

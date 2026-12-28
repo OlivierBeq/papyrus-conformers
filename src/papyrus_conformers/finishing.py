@@ -12,6 +12,8 @@ BUMP_ENERGY = 100.0
 BUMP_ITERATIONS = 200
 ITERATIONS = 1000
 LOCAL_RADIUS = 7
+PNICTOGENS = (15, 33, 83)
+CHALCOGENS = (16, 34, 52)
 
 
 def finish(graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None = None) -> None:
@@ -70,18 +72,31 @@ def check_atom_stereo(graph: Graph, iterations: int) -> bool:
 
 
 def _is_wrong(graph: Graph, atom: int) -> bool:
-    # Acids are inverted in all cases
+    # Acids and sulfoniums are inverted in all cases
     return graph.stereo[atom] in (FIRST, SECOND) and (
-        is_acid(graph, atom) or atom_code(graph, atom) != graph.stereo[atom]
+        not can_have_stereo(graph, atom) or atom_code(graph, atom) != graph.stereo[atom]
     )
 
 
-def is_acid(graph: Graph, atom: int) -> bool:
-    """Tell if an atom is the phosphorus or sulfur of an acid, whose oxygens are equivalent."""
-    if graph.number[atom] not in (15, 16):
+def can_have_stereo(graph: Graph, atom: int) -> bool:
+    """Tell if an atom can be a stereocenter, which some phosphorus and sulfur atoms cannot, e.g. those of acids."""
+    number, nbrs = graph.number[atom], graph.neighbors(atom)
+    if number not in PNICTOGENS + CHALCOGENS:
+        return True
+    if len(nbrs) - graph.explicit_hydrogens(atom) < 3:
         return False
-    oxygens = [nbr for nbr in graph.neighbors(atom) if graph.number[nbr] == 8]
-    return sum(all(n == atom or graph.is_hydrogen(n) for n in graph.neighbors(nbr)) for nbr in oxygens) > 1
+    # Charge-separated oxides are the same as those with a double bond
+    double = sum(
+        graph.order[bond] == 2 or (graph.charge[atom] > 0 and graph.number[nbr] == 8 and graph.charge[nbr] < 0)
+        for bond, nbr in zip(graph.bonds[atom], nbrs, strict=True)
+    )
+    single = len(nbrs) - double
+    if number == 15 and len(nbrs) == single == 3:
+        return True
+    oxygens = [nbr for nbr in nbrs if graph.number[nbr] == 8]
+    terminal = sum(all(n == atom or graph.is_hydrogen(n) for n in graph.neighbors(nbr)) for nbr in oxygens)
+    is_bonded = single == 2 and double in (1, 2) if number in CHALCOGENS else single in (2, 3) and double == 1
+    return is_bonded and terminal < 2
 
 
 def invert_center(graph: Graph, atom: int) -> None:
