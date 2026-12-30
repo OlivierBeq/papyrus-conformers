@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 
+import ctypes
+import ctypes.util
 import math
 from importlib.metadata import PackageNotFoundError
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -9,7 +12,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from papyrus_conformers import generate_3d, kernels, trigonometry
-from papyrus_conformers.builder import Builder
+from papyrus_conformers.builder import Builder, check_bond_stereo
 from papyrus_conformers.chains import find_chain_assemblies
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.elements import TEMPLATE
@@ -22,12 +25,15 @@ from papyrus_conformers.geometry import (
     double_bond_code,
     drawn_bond_code,
     linear_bond_code,
+    superpose,
     tetrahedral_code,
     valence_vectors,
 )
-from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP3
-from papyrus_conformers.perception import Perception, is_unsaturated
+from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, SP2, SP3
+from papyrus_conformers.hydrogens import orient_hydrogens
+from papyrus_conformers.perception import Perception, is_unsaturated, is_valid_aromatic_atom
 from papyrus_conformers.rng import SubtractiveRandom
+from papyrus_conformers.symmetry import initial_values
 
 
 def heavy_graph(smiles):
@@ -50,6 +56,15 @@ def heavy_graph(smiles):
 )
 def test_rings(smiles, sizes):
     assert sorted(map(len, Perception(heavy_graph(smiles)).rings)) == sizes
+
+
+def test_too_many_rings():
+    # Outer rings are not looked for in huge molecules
+    assert len(Perception(heavy_graph(".".join(["C1CC2CC12"] * 100))).rings) == 200
+    perception = Perception(heavy_graph("C1CC1"))
+    rings = list(perception.rings)
+    perception._complete_rings(rings, 2)
+    assert rings == perception.rings
 
 
 @pytest.mark.parametrize(
@@ -90,6 +105,19 @@ def test_conjugated_bonds(smiles, unsaturated):
     graph = heavy_graph(smiles)
     ring_bonds = Perception(graph).ring_bonds
     assert any(is_unsaturated(graph, bond, ring_bonds) for bond in ring_bonds) == unsaturated
+
+
+@pytest.mark.parametrize(("orders", "expected"), [((1, 1), True), ((1, 2), False), ((2, 2), True)])
+def test_aromatic_nitrogen(orders, expected):
+    graph = heavy_graph("ON1CC=CC1")
+    graph.order[:2] = orders
+    assert is_valid_aromatic_atom(graph, 1) == expected
+
+
+def test_valence_of_nitrogen():
+    graph = heavy_graph("CN(C)C")
+    graph.charge[1], graph.order[:] = -3, [2, 2, 1]
+    assert initial_values(graph)[1] >> 24 & 0xF == 5
 
 
 def test_stereo_codes():
@@ -162,8 +190,69 @@ def test_can_have_configuration(smiles, bond, expected):
     assert can_have_configuration(graph, bond, neighbors) == expected
 
 
+def built(smiles):
+    graph = heavy_graph(smiles)
+    Builder(graph).build()
+    return graph
+
+
+def test_order_of_substituents():
+    graph = built("C/C(N)=C/C")
+    check_bond_stereo(graph, graph, [0] * 4)
+    part = graph.copy()
+    part.bonds[1].reverse()
+    check_bond_stereo(part, graph, [0] * 4)
+    assert part.coords == graph.coords
+
+
+def test_double_bond_without_substituents():
+    graph = built("C/C=C/C")
+    part = graph.subgraph([1, 2], [1])
+    check_bond_stereo(part, graph, [0])
+    assert part.coords == graph.coords[1:3]
+
+
+def test_double_bond_without_configuration():
+    graph = built("CS(C)(=O)=NC")
+    graph.bond_stereo[3], before = FIRST, list(graph.coords)
+    check_bond_stereo(graph, graph, [0] * 5)
+    assert graph.coords != before
+
+
+def test_linear_double_bond():
+    graph = heavy_graph("C/C=C/C")
+    graph.coords = before = [(float(x), 0.0, 0.0) for x in range(4)]
+    check_bond_stereo(graph, graph, [0] * 3)
+    assert graph.coords == before
+
+
+def test_superposition_of_single_points():
+    assert superpose([(1.0, 2.0, 3.0)], [(0.0, 1.0, 0.0)], [(1.0, 1.0, 1.0)]) == ([(2.0, 2.0, 4.0)], 0.0)
+
+
+@pytest.mark.parametrize(
+    ("smiles", "atom", "hybrid", "count"), [("B", 0, SP2, 3), ("CB(C)C", 1, SP2, 0), ("[Be]", 0, SP, 1)],
+)
+def test_directions_of_flat_atoms(smiles, atom, hybrid, count):
+    graph = heavy_graph(smiles)
+    graph.hybrid[atom] = hybrid
+    vectors = valence_vectors(graph, atom)
+    assert [math.dist(vector, graph.coords[atom]) for vector in vectors] == pytest.approx([1.5] * count, abs=0.501)
+
+
+def test_atoms_that_are_not_bonded():
+    assert heavy_graph("CCC").bond_between(0, 2) == -1
+
+
+def test_atom_without_hydrogens():
+    graph = heavy_graph("CC")
+    before = list(graph.coords)
+    orient_hydrogens(graph, [0], True)
+    assert graph.coords == before
+
+
 @pytest.mark.parametrize("x", [0.01, 0.5, 1.0, 2.0, 3.0, 3.1])
-def test_trigonometry(x):
+def test_trigonometry(monkeypatch, x):
     sine, arccosine = pytest.approx(math.sin(x), rel=1e-15), pytest.approx(math.acos(x / 4), rel=1e-15)
     assert trigonometry.cos_sin(x) == (pytest.approx(math.cos(x), rel=1e-15), sine)
     assert (trigonometry.sine(x), trigonometry.arccosine(x / 4)) == (sine, arccosine)
@@ -171,6 +260,10 @@ def test_trigonometry(x):
         functions = trigonometry.rounded_sine, trigonometry.rounded_arccosine
         first, second = functions if compiled else (function.py_func for function in functions)
         assert (first(x), second(x / 4)) == (sine, arccosine)
+    assert trigonometry.rounded_arccosine.py_func(math.cos(0.01)) == pytest.approx(0.01, rel=1e-12)
+    monkeypatch.setattr(trigonometry, "_sine", trigonometry.rounded_sine)
+    monkeypatch.setattr(trigonometry, "_arccosine", trigonometry.rounded_arccosine)
+    assert (trigonometry.sine.py_func(x), trigonometry.arccosine.py_func(x / 4)) == (sine, arccosine)
 
 
 def test_missing_intel_library(monkeypatch):
@@ -183,6 +276,26 @@ def test_missing_intel_library(monkeypatch):
     name = "papyrus_conformers_test"
     assert trigonometry._register(name, "sine", trigonometry.rounded_sine).symbol == name
     assert trigonometry.cos_sin(1.0) == (math.cos(1.0), math.sin(1.0))
+
+
+class Library(ctypes.CDLL):
+    """Maths library of the system, with a function that only that of Intel has everywhere."""
+
+    def sincos(self, angle, sine, cosine):
+        sine._obj.value, cosine._obj.value = math.sin(angle.value), math.cos(angle.value)
+
+
+def test_intel_library(monkeypatch):
+    monkeypatch.setattr(trigonometry, "INTEL", Library(ctypes.util.find_library("m") or "ucrtbase"))
+    assert trigonometry.cos_sin(1.0) == (math.cos(1.0), math.sin(1.0))
+    assert trigonometry.get_intel("arccosine")(0.5) == pytest.approx(math.acos(0.5))
+    assert trigonometry._register("papyrus_conformers_intel", "sine", None).symbol == "papyrus_conformers_intel"
+
+
+def test_unreadable_intel_library(monkeypatch, tmp_path):
+    path = SimpleNamespace(name=trigonometry.INTEL_LIBRARIES[0], locate=lambda: tmp_path / "missing")
+    monkeypatch.setattr(trigonometry, "files", lambda name: [path])
+    assert trigonometry.load_intel() is None
 
 
 def test_random_numbers():
@@ -222,6 +335,27 @@ def test_forces(smiles, compiled):
                 assert forces[atom, axis] == pytest.approx((energies[0] - energies[1]) / 2e-5, abs=1e-2, rel=1e-3)
 
 
+@pytest.mark.parametrize("compiled", [True, False])
+def test_forces_of_superposed_atoms(compiled):
+    angle_energy, nonbonded_energy = (
+        function if compiled else function.py_func for function in (kernels.angle_energy, kernels.nonbonded_energy)
+    )
+    x, forces, one = np.zeros((3, 3)), np.zeros((3, 3)), np.ones(1)
+    assert angle_energy(x, np.array([[0, 1, 2]]), one, one, forces) == 0.0
+    x[2] = 8.0, 0.0, 0.0
+    assert nonbonded_energy(x, np.arange(3), np.ones(3), np.zeros((3, 3), np.uint8), forces) == 0.0
+    assert not forces.any()
+
+
+@pytest.mark.parametrize("compiled", [True, False])
+@pytest.mark.parametrize(("angle", "expected"), [(0.5, 0.125), (0.0, 0.0), (math.pi - 2e-6, 4.9348)])
+def test_out_of_plane_energy(angle, expected, compiled):
+    function = kernels.torsion_energy if compiled else kernels.torsion_energy.py_func
+    x = np.array([[1, 0, 0], [0, 0, 0], [0, 0, 1], [math.cos(angle), math.sin(angle), 1]], dtype=float)
+    energy = function(x, np.array([[0, 1, 2, 3]]), np.zeros(1, np.int64), np.ones(1), np.zeros_like(x))
+    assert energy == pytest.approx(expected, abs=1e-4)
+
+
 def test_descend():
     graph = heavy_graph("CC(C)C(=O)Nc1ccccc1")
     field = ForceField(graph)
@@ -239,6 +373,16 @@ def test_descend():
     assert after < before
 
 
+@pytest.mark.parametrize("compiled", [True, False])
+def test_descend_from_minimum(compiled):
+    descend = kernels.descend if compiled else kernels.descend.py_func
+    field = ForceField(heavy_graph("C"))
+    terms = field.active, field.bonds, field.angles, field.torsions, field.radii, field.flags
+    x = np.zeros((1, 3))
+    assert descend(x, *terms, 100, 1e-4) == 2
+    assert not x.any()
+
+
 def test_undefined_parity():
     mol = Chem.MolFromSmiles("CC(F)O")
     mol.GetAtomWithIdx(0).SetIntProp("molParity", 3)
@@ -251,6 +395,18 @@ def test_placeholders_are_new_atoms():
     builder.add_templates(ring, skip_ring_bonds=True)
     assert ring.number[-1] == TEMPLATE
     assert ring.isotope[-1] == 0
+    size = len(ring)
+    builder.add_templates(ring, skip_ring_bonds=True)
+    assert len(ring) == size
+
+
+def test_placeholder_replaced_by_its_atom():
+    builder = Builder(heavy_graph("CCO"))
+    whole = builder.build_chain([0, 1])
+    builder.add_templates(whole, skip_ring_bonds=False)
+    assert whole.number == [6, 6, TEMPLATE]
+    assert builder.fuse(whole, builder.build_chain([1, 2])) is whole
+    assert whole.number == [6, 6, 8]
 
 
 def test_fifth_neighbor():
@@ -295,6 +451,8 @@ def test_equatorial_position_without_dihedral(is_reversed):
         ("O[S+](=O)(C)CC", 1, False),
         ("C[P+](CC)(CCC)CCCC", 1, True),
         ("CSC", 1, False),
+        ("CN(CC)CCC", 1, True),
+        ("CB(CC)CCC", 1, False),
     ],
 )
 def test_can_have_stereo(smiles, atom, expected):

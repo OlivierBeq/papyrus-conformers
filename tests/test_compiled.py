@@ -64,6 +64,19 @@ SMILES = [
     "C[As](C)C",
     "FC(F)=C=C(F)F",
     "O=S(=O)=O",
+    "*c1ccccc1",
+    "[He]",
+    "O1C=CC=C1",
+    "C1=CC2=CC=CC=CC2=C1",
+    "CCC1=C(C)C1",
+    "CP1(=O)C=CC=C1",
+    "C[Si]1(C)C=CC=C1",
+    "C[Zn]1C=CC=C1",
+    "C[P-]1(C)C(=O)C=CC=C1",
+    "C[P-]1(C)C=CC=CC1=O",
+    "C1C23C4C2C143",
+    "[H]/C(C)=C(/[H])C",
+    "O=[Se]=O",
 ]
 
 
@@ -115,6 +128,13 @@ def test_reading(smiles, read):
     columns = [0, 1, 2, 3, 4, 5, 8]
     assert np.array_equal(result[1][:, columns], expected[1][:, columns])
     assert np.array_equal(result[3], expected[3])
+
+
+def test_radical_of_mol_block():
+    mol = Chem.MolFromMolBlock(Chem.MolToMolBlock(Chem.MolFromSmiles("[N]1C=CC=C1")))
+    graph = convert(mol)
+    build_coordinates(graph)
+    assert np.array_equal(positions(generate_3d(mol, add_hs=True)), graph.coords)
 
 
 def test_shared_random():
