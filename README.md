@@ -143,7 +143,7 @@ Returns the molecule with its bonds in the order of the SMILES, its Kekulé stru
 
 ### `minimize(mol, max_iterations=1000)`
 
-Returns a copy of the molecule, whose energy was minimized from its 3D coordinates. It needs explicit hydrogens. Atoms are first moved by at most 0.0005 angstroms along each axis, even with `max_iterations=0`. Raises `ValueError` without 3D coordinates.
+Returns a copy of the molecule, whose energy was minimized from its 3D coordinates. It needs explicit hydrogens. Atoms are first moved by at most 0.0005 Å along each axis, even with `max_iterations=0`. Raises `ValueError` without 3D coordinates.
 
 The force field is a variant of Clean, described by [Hahn (1995)](https://doi.org/10.1021/jm00012a007). It has no atom types: its parameters only depend on elements, hybridizations and bond types.
 
@@ -153,19 +153,19 @@ The force field is a variant of Clean, described by [Hahn (1995)](https://doi.or
 | Angles | *K*(*θ* − *θ*₀)² | *θ*₀ is 109.5° for sp³ (*K* = 60), 120° for sp² (70) and 180° for sp atoms (80). It is 80° and 100° for sp³ atoms of 3- and 4-membered rings. |
 | Torsions | *K*(1 ± cos *Nφ*) | Staggered between sp³ atoms (*N* = 3, *K* = 1), planar between sp² atoms (*N* = 2, *K* = 15, or 2 for single bonds) and between sp² and sp³ atoms (*N* = 2, *K* = 0.2, or 10 next to some N and O). Hydrogens of carbons increase *K*. |
 | Out of plane | ½*Kφ*² | *K* is 40, for sp² atoms with three neighbors. |
-| Van der Waals | *K*((*R*/*r*)¹² − 2(*R*/*r*)⁶) | *R* is the sum of the van der Waals radii, scaled by 0.75 for atoms three bonds apart. *K* is 0.1 for all pairs up to 7 angstroms. |
+| Van der Waals | *K*((*R*/*r*)¹² − 2(*R*/*r*)⁶) | *R* is the sum of the van der Waals radii, scaled by 0.75 for atoms three bonds apart. *K* is 0.1 for all pairs up to 7 Å. |
 
-Hydrogens of carbons that are not stereocenters are not atoms of the force field: they increase the radius of their carbon by 0.08 angstroms each, and are placed again at the end.
+Hydrogens of carbons that are not stereocenters are not atoms of the force field: they increase the radius of their carbon by 0.08 Å each, and are placed again at the end.
 
-The energy is minimized by steepest descent, until it converges or after `max_iterations` steps. The step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 angstroms at a time.
+The energy is minimized by steepest descent, until it converges or after `max_iterations` steps. The step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 Å at a time.
 
-Compared to the publication, there is no electrostatic term, angles and out-of-plane terms are harmonic in the angle itself, the van der Waals cutoff is 7 angstroms without switching function instead of 8, and some constants and radii differ.
+Compared to the publication, there is no electrostatic term, angles and out-of-plane terms are harmonic in the angle itself, the van der Waals cutoff is 7 Å without switching function instead of 8, and some constants and radii differ.
 
 ### `add_hydrogens(mol)`
 
 Returns a copy of the molecule with explicit hydrogens, placed around its 2D or 3D coordinates if it has any. Raises the same errors for invalid and empty molecules.
 
-In 2D, hydrogens are 1 angstrom away from their atom, in a direction that depends on its other neighbors:
+In 2D, hydrogens are 1 Å away from their atom, in a direction that depends on its other neighbors:
 
 | Neighbors | Direction of hydrogens |
 |---|---|
@@ -181,7 +181,7 @@ In 3D, they are placed along the free directions of the atom, at the sum of the 
 
 1. **Preparation**: coordinates are discarded and hydrogens are set aside. Rings, aromaticity and hybridizations are perceived.
 2. **Division**: the molecule is divided into ring systems, and the bonds outside of rings into chains, starting with those between two rings, then the longest.
-3. **Fragment coordinates**: rings are laid out as regular polygons and chains as zigzags, both flat with bonds of 1.5 angstroms, and rings are minimized.
+3. **Fragment coordinates**: rings are laid out as regular polygons and chains as zigzags, both flat with bonds of 1.5 Å, and rings are minimized.
 4. **Assembly**: fragments are superposed onto one another through their common atoms, first within each ring system and each group of chains, which are then minimized, then around the largest ring system. Missing neighbors are represented by placeholders.
 5. **Hydrogens**: they are placed along the free directions around each atom.
 6. **Cleaning**: if atoms are too close, the energy is minimized by at most 200 steps of steepest descent. Double bonds and stereocenters with the wrong configuration are then corrected, and the surroundings of the latter are minimized.
