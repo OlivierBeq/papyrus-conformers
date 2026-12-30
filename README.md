@@ -176,6 +176,10 @@ The components of salts and mixtures are laid side by side.
 
 - One conformer is generated, which is neither the global minimum nor a bioactive conformation.
 - Stereochemistry is read from the molecule, not from its coordinates. RDKit's file parsers already assign it from the coordinates; otherwise call `Chem.AssignStereochemistryFrom3D` first. Only double bonds of 2D mol blocks, and those without stereochemistry, are kept as they were drawn, which may differ from RDKit if both substituents of an atom are on the same side of the bond.
+- Another order of atoms or bonds, or another Kekulé structure, may give another conformer. To keep the bond orders of a file, read it with `sanitize=False`.
+- Coordinates may differ without the maths library of Intel, e.g. on macOS, as the minimization is sensitive to rounding errors.
+- Mol blocks without coordinates do not tell the configurations of double bonds. To keep them, start from the SMILES or set the stereo of the bonds.
+- The configurations of some phosphorus and sulfur stereocenters are not reliable: those of acids, such as `P(=O)(O)`, and of sulfoniums.
 - Unspecified stereocenters and double bonds get an arbitrary configuration.
 - Configurations are not guaranteed in strained ring systems.
 - Bonds may be stretched in cages such as cubane, and in some spiro and fused rings of macrocycles.
