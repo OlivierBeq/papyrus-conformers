@@ -6,7 +6,8 @@ from collections.abc import Callable
 
 from rdkit import Chem
 
-from papyrus_conformers.conversion import check_molecule, convert, get_coordinates, set_coordinates
+from papyrus_conformers import engine
+from papyrus_conformers.conversion import check_molecule, get_positions, set_coordinates
 from papyrus_conformers.elements import covalent_radius
 from papyrus_conformers.geometry import (
     Point,
@@ -21,7 +22,9 @@ from papyrus_conformers.geometry import (
 )
 from papyrus_conformers.graph import SP, Graph
 from papyrus_conformers.perception import Perception
+from papyrus_conformers.reader import read_graph
 from papyrus_conformers.rng import SubtractiveRandom
+from papyrus_conformers.tables import pack_random
 
 FITTED_LENGTH = 1.5
 
@@ -41,27 +44,26 @@ def add_hydrogens(mol: Chem.Mol) -> Chem.Mol:
     :raises ConformerGenerationError: if the molecule is not valid
     """
     check_molecule(mol)
-    graph = convert(mol)
+    graph = read_graph(mol, has_configurations=False)
     result = Chem.Mol(mol)
     result.UpdatePropertyCache(strict=False)
     result = Chem.AddHs(result)
     if mol.GetNumConformers():
         locate_hydrogens(graph, mol)
-        set_coordinates(result, graph.coords, mol.GetConformer().Is3D())
+        set_coordinates(result, graph[4], mol.GetConformer().Is3D())
     return result
 
 
-def locate_hydrogens(graph: Graph, mol: Chem.Mol) -> None:
-    """Set the coordinates of a graph from those of its molecule, around which added hydrogens are placed."""
-    points = get_coordinates(mol)
-    graph.coords[: len(points)] = points
-    if len(points) == 1 or any(value != 0.0 for point in points for value in point):
-        added = {graph.neighbors(atom)[0] for atom in range(len(points), len(graph))}
-        orient_hydrogens(graph, sorted(added), mol.GetConformer().Is3D())
+def locate_hydrogens(graph: tuple, mol: Chem.Mol) -> None:
+    """Set the coordinates of a compiled graph from its molecule, around which added hydrogens are placed."""
+    points = get_positions(mol)
+    graph[4][: len(points)] = points
+    if len(points) == 1 or points.any():
+        engine.locate_hydrogens(graph, len(points), mol.GetConformer().Is3D(), pack_random())
 
 
 def orient_hydrogens(graph: Graph, atoms: list[int], is_3d: bool) -> None:
-    """Place all the hydrogens of some atoms of a molecule.
+    """Place all the hydrogens of some atoms of a molecule, as `engine.locate_hydrogens` does on compiled graphs.
 
     :param graph: molecule with explicit hydrogens, whose other atoms have coordinates
     :param atoms: atoms to place the hydrogens of

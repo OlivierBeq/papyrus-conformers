@@ -2,8 +2,8 @@
 
 """Conversion of RDKit molecules to graphs."""
 
+import numpy as np
 from rdkit import Chem
-from rdkit.Geometry import Point3D
 
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.geometry import Point, can_have_configuration, double_bond_code, drawn_bond_code
@@ -33,28 +33,28 @@ def check_molecule(mol: Chem.Mol | None) -> None:
         raise ValueError("Cannot generate the coordinates of an empty molecule")
 
 
-def set_coordinates(mol: Chem.Mol, coords: list[Point], is_3d: bool = True) -> None:
+def set_coordinates(mol: Chem.Mol, coords: np.ndarray, is_3d: bool = True) -> None:
     """Replace the conformers of a molecule by a single one."""
     mol.RemoveAllConformers()
     conformer = Chem.Conformer(mol.GetNumAtoms())
     conformer.Set3D(is_3d)
     # Added hydrogens come last, hence atoms of the original molecule keep their indices
-    for atom in range(mol.GetNumAtoms()):
-        conformer.SetAtomPosition(atom, Point3D(*coords[atom]))
+    conformer.SetPositions(coords[: mol.GetNumAtoms()])
     mol.AddConformer(conformer, assignId=True)
 
 
-def get_coordinates(mol: Chem.Mol) -> list[Point]:
+def get_positions(mol: Chem.Mol) -> np.ndarray:
     """Get the coordinates of a molecule, rounded as in mol blocks if they come from one."""
     if not mol.GetNumConformers():
-        return []
-    return [tuple(_restore(value) for value in point) for point in mol.GetConformer().GetPositions().tolist()]
+        return np.empty((0, 3))
+    points = mol.GetConformer().GetPositions()
+    restored = np.rint(points / PRECISION) * PRECISION
+    return np.where(np.abs(restored - points) < 1e-9, restored, points)
 
 
-def _restore(value: float) -> float:
-    """Round a coordinate as in mol blocks if it comes from one."""
-    restored = round(value / PRECISION) * PRECISION
-    return restored if abs(restored - value) < 1e-9 else value
+def get_coordinates(mol: Chem.Mol) -> list[Point]:
+    """Get the same coordinates as `get_positions`, as tuples."""
+    return list(map(tuple, get_positions(mol).tolist()))
 
 
 def convert(mol: Chem.Mol) -> Graph:

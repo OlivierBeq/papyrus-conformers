@@ -201,9 +201,10 @@ def test_invalid_molecule(smiles, message):
 
 
 def test_infinite_coordinates(monkeypatch):
-    def fail(graph, random):
-        graph.coords[0] = (float("nan"), 0.0, 0.0)
+    def fail(graph, *_):
+        graph[4][0] = float("nan")
+        return 0
 
-    monkeypatch.setattr("papyrus_conformers.generator.build_coordinates", fail)
+    monkeypatch.setattr("papyrus_conformers.generator.generate", fail)
     with pytest.raises(ConformerGenerationError, match="finite"):
         generate_3d(Chem.MolFromSmiles("CC"))
