@@ -22,6 +22,7 @@ Each molecule is divided into chains and ring systems, 3D coordinates are genera
 - 🧬 **Stereo aware**: the configurations of double bonds and tetrahedral stereocenters are corrected at the end.
 - 💧 **Hydrogens**: they can be placed around existing 2D or 3D coordinates, with or without calculating new ones.
 - 🔧 **Minimization**: any 3D structure can be minimized with the same force field.
+- ⚡ **Fast mode**: `fast=True` finds structures of the same quality in fewer steps.
 
 ## 📦 Installation
 
@@ -52,11 +53,11 @@ mol_3d = generate_3d(mol)
 print(Chem.MolToMolBlock(mol_3d))
 ```
 
-The very first calculation takes about a minute, as the code is compiled, once per installation. Following ones take [less than a millisecond](#-performance).
+For many molecules, pass a [list](#many-molecules): it is [much faster](#-performance).
 
 The input molecule is left untouched: a copy with a single 3D conformer is returned, with the same atoms in the same order.
 
-Structures are cleaned up with a variant of [Clean](#minimizemol-max_iterations1000), a fast and approximate force field that gives reasonable geometries to drug-sized molecules. It only depends on elements, hybridizations and bond types.
+Structures are cleaned up with a variant of [Clean](#minimizemol-max_iterations1000-fastfalse), a fast and approximate force field that gives reasonable geometries to drug-sized molecules. It only depends on elements, hybridizations and bond types.
 
 ### Hydrogens
 
@@ -98,9 +99,26 @@ from papyrus_conformers import minimize
 mol_min = minimize(mol_3d)
 ```
 
+### Fast mode
+
+```python
+mol_3d = generate_3d(mol, fast=True)
+mol_min = minimize(mol_3d, fast=True)
+```
+
+Energies are minimized in about 10 times fewer steps. Structures have similar energies and the same configurations, but not the same coordinates as those of the default mode. `fast` only changes something once the calculation is [compiled](#-performance), which exact coordinates do not depend on.
+
 ### Many molecules
 
-Molecules that cannot be processed raise a `ConformerGenerationError`:
+All functions also take several molecules, and return a list with `None` for those that cannot be processed:
+
+```python
+mols_3d = generate_3d(mols, fast=True)
+```
+
+Large files can be read in chunks of at least 10,000 molecules, for the calculation to be [compiled](#-performance).
+
+A single molecule that cannot be processed raises a `ConformerGenerationError`:
 
 ```python
 from papyrus_conformers import ConformerGenerationError
@@ -126,16 +144,17 @@ mols_3d = [generate_3d(mol, random=random) for mol in mols]
 
 ## 📖 API
 
-### `generate_3d(mol, add_hs=False, random=None, use_hs=False)`
+### `generate_3d(mol, add_hs=False, random=None, use_hs=False, fast=False)`
 
 | Parameter | Description |
 |---|---|
-| `mol` | RDKit molecule, with or without coordinates. |
+| `mol` | RDKit molecule, with or without coordinates, or several ones. |
 | `add_hs` | Keep the hydrogens added for the calculation in the returned molecule. |
 | `random` | `SubtractiveRandom` generator to share between molecules, a new one by default. |
 | `use_hs` | Start from the hydrogens of the input, those that are missing being placed around its coordinates. Without coordinates, it changes nothing. |
+| `fast` | Minimize energies in fewer steps, for other coordinates of the same quality. |
 
-Returns a copy of the molecule with a single 3D conformer.
+Returns a copy of the molecule with a single 3D conformer, or a list of them.
 
 Raises `ConformerGenerationError` (a `ValueError`) if the molecule cannot be sanitized, contains elements beyond lawrencium or if its coordinates cannot be generated, and `ValueError` for empty molecules.
 
@@ -143,7 +162,7 @@ Raises `ConformerGenerationError` (a `ValueError`) if the molecule cannot be san
 
 Returns the molecule with its bonds in the order of the SMILES, its Kekulé structure, and the configurations of all double bonds with `/` and `\`, even those with identical substituents. Its aromaticity is not perceived: call `Chem.SanitizeMol` on the result for that. Raises `ConformerGenerationError` if the SMILES is not valid.
 
-### `minimize(mol, max_iterations=1000)`
+### `minimize(mol, max_iterations=1000, fast=False)`
 
 Returns a copy of the molecule, whose energy was minimized from its 3D coordinates. It needs explicit hydrogens. Atoms are first moved by at most 0.0005 Å along each axis, even with `max_iterations=0`. Raises `ValueError` without 3D coordinates.
 
@@ -159,7 +178,7 @@ The force field is a variant of Clean, described by [Hahn (1995)](https://doi.or
 
 Hydrogens of carbons that are not stereocenters are not atoms of the force field: they increase the radius of their carbon by 0.08 Å each, and are placed again at the end.
 
-The energy is minimized by steepest descent, until it converges or after `max_iterations` steps. The step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 Å at a time.
+The energy is minimized by steepest descent, until it converges or after `max_iterations` steps. The step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 Å at a time. With `fast=True`, it is minimized by L-BFGS in single precision, after moving atoms by at most 0.005 Å along each axis.
 
 Compared to the publication, there is no electrostatic term, angles and out-of-plane terms are harmonic in the angle itself, the van der Waals cutoff is 7 Å without switching function instead of 8, and some constants and radii differ.
 
@@ -188,7 +207,7 @@ In 3D, they are placed along the free directions of the atom, at the sum of the 
 5. **Hydrogens**: they are placed along the free directions around each atom.
 6. **Cleaning**: if atoms are too close, the energy is minimized by at most 200 steps of steepest descent. Double bonds and stereocenters with the wrong configuration are then corrected, and the surroundings of the latter are minimized.
 
-The force field is described with [`minimize`](#minimizemol-max_iterations1000).
+The force field is described with [`minimize`](#minimizemol-max_iterations1000-fastfalse).
 
 The components of salts and mixtures are laid side by side.
 
@@ -196,13 +215,23 @@ The components of salts and mixtures are laid side by side.
 
 Average times for 1,000 drug-like molecules of 50 atoms, hydrogens included, on one core of an Intel Core i9-13950HX:
 
-| Function | Time per molecule |
-|---|---|
-| `generate_3d` | 0.7 ms |
-| `minimize` | 0.9 ms |
-| `add_hydrogens` | 0.1 ms |
+| Function | Default | `fast=True` |
+|---|---|---|
+| `generate_3d` | 0.7 ms | 0.3 ms |
+| `minimize` | 0.9 ms | 0.16 ms |
+| `add_hydrogens` | 0.1 ms | |
 
-Most of the time is spent on energy minimization. Minimized fragments are kept in memory, up to about 32 MB, and used again when they occur in other molecules.
+These are the times once the calculation is compiled, which takes about a minute, once per installation. It is only done when it saves time:
+
+| Molecules given at once | Compiled | Time per molecule |
+|---|---|---|
+| Less than 8 | Nothing | About 0.2 s |
+| 8 to 9,999 | Energy functions, in 2 seconds | 2 to 6 ms |
+| 10,000 or more | The whole calculation, in about a minute | See above |
+
+Whatever was compiled before, even by another process, is always used. Molecules given one by one never trigger the long compilation, however many they are. Without `fast`, coordinates are the same in all cases.
+
+Minimized fragments are kept in memory, up to about 32 MB for each mode, and used again when they occur in other molecules.
 
 ## 🚧 Limitations
 
