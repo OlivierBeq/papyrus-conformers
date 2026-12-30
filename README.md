@@ -52,7 +52,7 @@ mol_3d = generate_3d(mol)
 print(Chem.MolToMolBlock(mol_3d))
 ```
 
-The first calculation takes a few seconds, as the energy functions are compiled. Following ones take milliseconds.
+The very first calculation takes about a minute, as the code is compiled, once per installation. Following ones take [less than a millisecond](#-performance).
 
 The input molecule is left untouched: a copy with a single 3D conformer is returned, with the same atoms in the same order.
 
@@ -191,6 +191,18 @@ In 3D, they are placed along the free directions of the atom, at the sum of the 
 The force field is described with [`minimize`](#minimizemol-max_iterations1000).
 
 The components of salts and mixtures are laid side by side.
+
+## ⚡ Performance
+
+Average times for 1,000 drug-like molecules of 50 atoms, hydrogens included, on one core of an Intel Core i9-13950HX:
+
+| Function | Time per molecule |
+|---|---|
+| `generate_3d` | 0.7 ms |
+| `minimize` | 0.9 ms |
+| `add_hydrogens` | 0.1 ms |
+
+Most of the time is spent on energy minimization. Minimized fragments are kept in memory, up to about 32 MB, and used again when they occur in other molecules.
 
 ## 🚧 Limitations
 
