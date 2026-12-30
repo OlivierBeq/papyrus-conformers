@@ -3,10 +3,15 @@
 """Reading of SMILES with the order of bonds and the Kekulé structure they are written with."""
 
 import re
+import time
 
+import numpy as np
+from numba import types
 from rdkit import Chem
 
+from papyrus_conformers import compilation
 from papyrus_conformers.conversion import ConformerGenerationError
+from papyrus_conformers.reorder import reorder_bonds
 
 # Atoms, ring closures and branches
 TOKEN = re.compile(r"(\[[^\]]+\]|Br|Cl|[A-Za-z*])|(%\(\d+\)|%\d\d|\d)|([().])")
@@ -14,6 +19,13 @@ TETRAHEDRAL = (Chem.ChiralType.CHI_TETRAHEDRAL_CCW, Chem.ChiralType.CHI_TETRAHED
 DIRECTIONS = (Chem.BondDir.ENDUPRIGHT, Chem.BondDir.ENDDOWNRIGHT)
 FLAGS = Chem.SanitizeFlags
 SANITIZE = FLAGS.SANITIZE_ALL ^ FLAGS.SANITIZE_SETAROMATICITY ^ FLAGS.SANITIZE_CLEANUP ^ FLAGS.SANITIZE_PROPERTIES
+PARAMETERS = Chem.SmilesParserParams()
+PARAMETERS.sanitize = PARAMETERS.removeHs = PARAMETERS.parseName = PARAMETERS.allowCXSMILES = False
+NO_PROPERTIES = int(Chem.PropertyPickleOptions.NoProps)
+SIGNATURE = (types.Array(types.uint8, 1, "C", readonly=True),) * 2
+# Time to compile the reordering of bonds, in seconds, and time spent without
+COMPILE_TIME = 3.0
+_spent = [0.0]
 
 
 def read_smiles(smiles: str) -> Chem.Mol:
@@ -26,11 +38,45 @@ def read_smiles(smiles: str) -> Chem.Mol:
     :return: the molecule, without aromaticity unless atoms are in lowercase
     :raises ConformerGenerationError: if the SMILES is not valid
     """
-    params = Chem.SmilesParserParams()
-    params.sanitize = params.removeHs = params.parseName = params.allowCXSMILES = False
-    parsed = Chem.MolFromSmiles(smiles.strip(), params)
+    smiles = smiles.strip()
+    parsed = Chem.MolFromSmiles(smiles, PARAMETERS)
     if parsed is None:
         raise ConformerGenerationError(f"Could not read the SMILES: {smiles}")
+    if _spent[0] >= COMPILE_TIME or compilation._is_ready(reorder_bonds, SIGNATURE):
+        mol = _reorder(smiles, parsed)
+        if mol is not None:
+            return mol
+    start = time.perf_counter()
+    mol = _rebuild(smiles, parsed)
+    _spent[0] += time.perf_counter() - start
+    return mol
+
+
+def _sanitize(mol: Chem.Mol) -> None:
+    try:
+        Chem.SanitizeMol(mol, SANITIZE)
+    except Chem.MolSanitizeException as e:
+        raise ConformerGenerationError(f"Could not sanitize the molecule: {e}") from e
+
+
+def _reorder(smiles: str, parsed: Chem.Mol) -> Chem.Mol | None:
+    """Reorder the bonds of a molecule with compiled code, None if it is too unusual."""
+    data = np.frombuffer(parsed.ToBinary(NO_PROPERTIES), np.uint8)
+    is_done, data, configurations = reorder_bonds(np.frombuffer(smiles.encode(), np.uint8), data)
+    if not is_done:
+        return None
+    mol = Chem.Mol(data.tobytes())
+    _sanitize(mol)
+    for index, first, second, is_cis in configurations.tolist():
+        bond = mol.GetBondWithIdx(index)
+        if bond.GetBondType() == Chem.BondType.DOUBLE:
+            bond.SetStereoAtoms(first, second)
+            bond.SetStereo(Chem.BondStereo.STEREOCIS if is_cis else Chem.BondStereo.STEREOTRANS)
+    return mol
+
+
+def _rebuild(smiles: str, parsed: Chem.Mol) -> Chem.Mol:
+    """Reorder the bonds of any molecule."""
     mol = Chem.RWMol()
     for atom in parsed.GetAtoms():
         mol.AddAtom(atom)
@@ -41,10 +87,7 @@ def read_smiles(smiles: str) -> Chem.Mol:
         if atom.GetChiralTag() in TETRAHEDRAL:
             atom.SetChiralTag(_chiral_tag(atom, *centers[atom.GetIdx()]))
     mol = mol.GetMol()
-    try:
-        Chem.SanitizeMol(mol, SANITIZE)
-    except Chem.MolSanitizeException as e:
-        raise ConformerGenerationError(f"Could not sanitize the molecule: {e}") from e
+    _sanitize(mol)
     for bond in mol.GetBonds():
         if bond.GetBondType() == Chem.BondType.DOUBLE:
             _set_configuration(bond, parsed)
@@ -58,7 +101,7 @@ def _parse(smiles: str) -> tuple[list[tuple[int, int]], list[tuple[str, bool, li
     """
     bonds, atoms, branches, rings = [], [], [], {}
     previous = None
-    for atom, ring, branch in TOKEN.findall(smiles.strip()):
+    for atom, ring, branch in TOKEN.findall(smiles):
         if atom:
             index = len(atoms)
             atoms.append((atom, previous is None, []))

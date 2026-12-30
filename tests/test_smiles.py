@@ -6,7 +6,15 @@ import numpy as np
 import pytest
 from rdkit import Chem
 
-from papyrus_conformers import ConformerGenerationError, SubtractiveRandom, generate_3d, minimize, read_smiles
+from papyrus_conformers import (
+    ConformerGenerationError,
+    SubtractiveRandom,
+    compilation,
+    generate_3d,
+    minimize,
+    read_smiles,
+)
+from papyrus_conformers import smiles as reading
 from papyrus_conformers.builder import Builder
 from papyrus_conformers.conversion import convert, remove_hydrogens
 from papyrus_conformers.perception import Perception
@@ -30,6 +38,34 @@ from papyrus_conformers.perception import Perception
 def test_read_smiles(smiles):
     mol = Chem.MolFromMolBlock(Chem.MolToMolBlock(generate_3d(read_smiles(smiles), add_hs=True)))
     assert Chem.MolToSmiles(mol) == Chem.CanonSmiles(smiles)
+
+
+@pytest.mark.parametrize(
+    "smiles",
+    [
+        "C[C@]1(F)CC[C@@H]2CC[C@H]1O2",
+        "C[S@@+](N1)CCC1",
+        "F/C=C1\\CC[C@@H](C)O1",
+        "C/C=C/c1ccccc1/C=C\\C",
+        "[13CH3][C@TH2](Br)(Cl)[N+](C)(C)C.[Cl-]",
+        "C%10CC%10C#N",
+        # Too unusual to be reordered by compiled code
+        "C%(100)CC%(100)",
+        "[CH3:1]C*",
+        "C" * 256,
+    ],
+)
+def test_compiled_reading(monkeypatch, smiles):
+    def read():
+        mol = read_smiles(smiles)
+        return mol.ToBinary(), [list(bond.GetStereoAtoms()) for bond in mol.GetBonds()]
+
+    monkeypatch.setattr(reading, "_spent", [reading.COMPILE_TIME])
+    result = read()
+    monkeypatch.setattr(reading, "_spent", [0.0])
+    monkeypatch.setattr(compilation, "_is_ready", lambda function, signature: False)
+    assert read() == result
+    assert reading._spent[0] > 0.0
 
 
 def test_bond_order_of_smiles():

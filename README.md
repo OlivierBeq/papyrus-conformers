@@ -159,6 +159,7 @@ Average times per molecule on one core of an Intel Core i9-13950HX, for 1,000 dr
 | `generate_3d` | 0.7 ms | 0.35 ms |
 | `minimize` | 0.9 ms | 0.18 ms |
 | `add_hydrogens` | 0.1 ms | |
+| `read_smiles` | 0.09 ms | |
 
 These times are reached once the calculation is compiled. This takes about a minute, once per installation, so it is only done for large batches:
 
@@ -170,6 +171,7 @@ These times are reached once the calculation is compiled. This takes about a min
 
 - **Coordinates are the same** whatever is compiled.
 - **Compiled code is kept**: once it is there, even a single molecule benefits from it.
+- **`read_smiles`** is compiled on its own, in 3 s, after about 10,000 SMILES. Until then, it takes 0.3 ms.
 - **Loops never trigger the long compilation**, however many molecules are given one by one.
 - **Memory**: fragments are kept to be used again in other molecules, in up to about 32 MB for each mode.
 
