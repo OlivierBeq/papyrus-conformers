@@ -62,7 +62,7 @@ def _generate_3d(
     graph = read_graph(mol) if is_compiled else convert(mol)
     if use_hs:
         locate_hydrogens(graph, mol)
-    if is_compiled:
+    if isinstance(graph, tuple):
         coords = _run_engine(graph, random, fast)
     else:
         try:
@@ -115,7 +115,7 @@ def _minimize(mol: Chem.Mol, max_iterations: int, fast: bool, is_compiled: bool)
         raise ValueError("Cannot minimize a molecule without 3D coordinates")
     graph = read_graph(mol, has_configurations=False) if is_compiled else convert(mol)
     locate_hydrogens(graph, mol)
-    if is_compiled:
+    if isinstance(graph, tuple):
         relax(graph, max_iterations, get_jitter(len(graph[1])), fast)
         coords = graph[4]
     else:

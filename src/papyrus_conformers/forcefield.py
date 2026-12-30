@@ -2,6 +2,7 @@
 
 """Force field used to clean up structures."""
 
+from collections.abc import Sequence
 from itertools import combinations
 
 import numpy as np
@@ -20,12 +21,19 @@ CARBON_HYDROGEN_LENGTH = 1.07
 
 HYBRID_SCALE = {SP3: 1.0, SP2: 0.95, SP: 0.9}
 
+# Atoms and both parameters of terms
+Terms = tuple[np.ndarray, np.ndarray, np.ndarray]
+
 
 class ForceField:
     """Energy terms of a molecule.
 
     Hydrogens of carbons that are not stereocenters are left out.
     """
+
+    bonds: Terms
+    angles: Terms
+    torsions: Terms
 
     def __init__(self, graph: Graph) -> None:
         """Create the terms of a molecule."""
@@ -40,7 +48,7 @@ class ForceField:
         existing = self.bonds, self.angles, self.torsions
         self._create_terms([atom not in near and (skip or atom in far) for atom, skip in enumerate(self.skipped)])
         self.bonds, self.angles, self.torsions = (
-            tuple(np.concatenate(arrays) for arrays in zip(old, new, strict=True))
+            (np.concatenate((old[0], new[0])), np.concatenate((old[1], new[1])), np.concatenate((old[2], new[2])))
             for old, new in zip(existing, (self.bonds, self.angles, self.torsions), strict=True)
         )
 
@@ -58,7 +66,7 @@ class ForceField:
         self.flags[first, second] |= value
         self.flags[second, first] |= value
 
-    def _bond_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _bond_terms(self) -> Terms:
         graph, atoms, lengths, constants = self.graph, [], [], []
         # The order of the terms matters for rounding errors
         for bond in (
@@ -83,7 +91,7 @@ class ForceField:
             self._flag(first, second, 1)
         return _terms(atoms, 2, lengths, constants)
 
-    def _angle_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _angle_terms(self) -> Terms:
         graph, atoms, angles, constants = self.graph, [], [], []
         for center in self.active.tolist():
             hybrid = SP2 if graph.is_amide_nitrogen(center) else graph.hybrid[center]
@@ -111,7 +119,7 @@ class ForceField:
                 self._flag(first, second, 2)
         return _terms(atoms, 3, angles, constants)
 
-    def _torsion_terms(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _torsion_terms(self) -> Terms:
         graph, atoms, periods, constants = self.graph, [], [], []
         for second in self.active.tolist():
             for third in self._neighbors[second]:
@@ -212,7 +220,7 @@ class ForceField:
         return iterations
 
 
-def _by_blocks(terms: tuple[np.ndarray, ...]) -> np.ndarray:
+def _by_blocks(terms: Sequence[np.ndarray]) -> np.ndarray:
     """Get the parameters of terms by blocks of 8, null for those added."""
     count = len(terms[0])
     result = np.zeros(((count + 7) // 8 * 8, len(terms)), dtype=np.float32)
@@ -220,7 +228,7 @@ def _by_blocks(terms: tuple[np.ndarray, ...]) -> np.ndarray:
     return result.reshape(-1, 8, len(terms)).transpose(0, 2, 1).flatten()
 
 
-def _terms(atoms: list, size: int, first: list, second: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _terms(atoms: list, size: int, first: list, second: list) -> Terms:
     """Convert terms to arrays."""
     return (
         np.array(atoms, dtype=np.int64).reshape(-1, size),

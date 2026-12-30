@@ -10,6 +10,7 @@ from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.geometry import (
     add,
     can_have_configuration,
+    dot,
     double_bond_code,
     linear_bond_code,
     normalize,
@@ -44,7 +45,7 @@ class Builder:
 
     def build(self) -> None:
         """Set the coordinates of the molecule."""
-        whole: Graph | None = None
+        whole = Graph()
         assemblies = self.perception.ring_assemblies
         chains = find_chain_assemblies(self.graph, self.perception)
         # Isolated atoms come last, in reverse order
@@ -60,9 +61,9 @@ class Builder:
             if not has_rings:
                 biggest = _biggest(components)
             part = self.fuse_all(components, biggest)
-            if whole is not None:
+            if len(whole):
                 _offset(whole, part)
-            whole = part if whole is None else _merge(whole, part)
+            whole = _merge(whole, part) if len(whole) else part
         for atom in range(len(whole)):
             if whole.number[atom] != TEMPLATE:
                 self.graph.coords[whole.origin[atom]] = whole.coords[atom]
@@ -385,7 +386,7 @@ def rotate_around_bond(part: Graph, bond: int, in_ring: bool) -> None:
             x, y, z = axis
             xy, xz, yz = y * (x * 2.0), (x * 2.0) * z, (y * 2.0) * z
             rows = (x * (x * 2.0) - 1.0, xy, xz), (xy, y * y * 2.0 - 1.0, yz), (xz, yz, z * 2.0 * z - 1.0)
-            part.coords[atom] = add(tuple(r[0] * v[0] + r[1] * v[1] + r[2] * v[2] for r in rows), origin)
+            part.coords[atom] = add((dot(rows[0], v), dot(rows[1], v), dot(rows[2], v)), origin)
         if in_ring:
             break
 

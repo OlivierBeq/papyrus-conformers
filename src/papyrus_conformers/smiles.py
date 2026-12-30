@@ -4,6 +4,7 @@
 
 import re
 import time
+from typing import Any
 
 import numpy as np
 from rdkit import Chem
@@ -97,8 +98,11 @@ def _parse(smiles: str) -> tuple[list[tuple[int, int]], list[tuple[str, bool, li
 
     Atoms are given by their text, if they start a fragment, and their neighbors in the order they are written.
     """
-    bonds, atoms, branches, rings = [], [], [], {}
-    previous = None
+    bonds: list[tuple[int, int]] = []
+    atoms: list[tuple[str, bool, list[int]]] = []
+    rings: dict[int, tuple[int, int]] = {}
+    branches: list[int] = []
+    previous: Any = None
     for atom, ring, branch in TOKEN.findall(smiles):
         if atom:
             index = len(atoms)
@@ -109,14 +113,14 @@ def _parse(smiles: str) -> tuple[list[tuple[int, int]], list[tuple[str, bool, li
                 atoms[index][2].append(previous)
             previous = index
         elif ring:
-            ring, nbrs = int(ring.strip("%()")), atoms[previous][2]
-            if ring in rings:
-                other, position = rings.pop(ring)
+            number, nbrs = int(ring.strip("%()")), atoms[previous][2]
+            if number in rings:
+                other, position = rings.pop(number)
                 bonds.append((previous, other))
                 nbrs.append(other)
                 atoms[other][2][position] = previous
             else:
-                rings[ring] = previous, len(nbrs)
+                rings[number] = previous, len(nbrs)
                 nbrs.append(-1)
         elif branch == "(":
             branches.append(previous)

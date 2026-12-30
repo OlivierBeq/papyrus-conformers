@@ -7,6 +7,8 @@ import math
 from collections.abc import Callable
 from decimal import Decimal, localcontext
 from importlib.metadata import PackageNotFoundError, files
+from pathlib import Path
+from typing import Any
 
 import llvmlite.binding
 import numba
@@ -107,7 +109,7 @@ def load_intel() -> ctypes.CDLL | None:
     """Load the maths library of Intel, None if it is not installed."""
     try:
         paths = [path for path in files(INTEL_PACKAGE) or [] if path.name in INTEL_LIBRARIES]
-        return ctypes.CDLL(str(paths[0].locate().resolve())) if paths else None
+        return ctypes.CDLL(str(Path(paths[0].locate()).resolve())) if paths else None
     except (PackageNotFoundError, OSError):
         return None
 
@@ -128,7 +130,7 @@ def cos_sin(angle: float) -> tuple[float, float]:
 
 
 INTEL_FUNCTIONS = {"sine": "sin", "arccosine": "acos"}
-_callbacks = {}
+_callbacks: dict[str, Any] = {}
 
 
 def get_intel(name: str) -> Callable[[float], float] | None:

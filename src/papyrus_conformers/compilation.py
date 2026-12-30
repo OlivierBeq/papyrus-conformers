@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable, Iterable
 from functools import cache
 from types import FunctionType, ModuleType
+from typing import Any
 
 import numpy as np
 from numba import typeof, types
@@ -24,6 +25,7 @@ KERNELS = {"descend": (kernels, 1.5), "nonbonded_energy": (kernels, 0.5), "settl
 # Time spent in kernels by molecule, in seconds, when they are not compiled
 INTERPRETED_TIME = 0.2
 
+
 def _array(kind: types.Type, dimensions: int, **options) -> types.Array:
     return types.Array(kind, dimensions, "C", **options)
 
@@ -32,7 +34,7 @@ INTEGERS, FLOATS = _array(types.int64, 1), _array(types.float64, 1)
 TABLE = _array(types.int64, 2)
 GRAPH = types.Tuple((INTEGERS, TABLE, TABLE, TABLE, _array(types.float64, 2)))
 MEMORY = types.UniTuple(INTEGERS, 2)
-ENTRIES = {
+ENTRIES: dict[str, tuple[Any, tuple]] = {
     "read": (reader.parse, (_array(types.uint8, 1, readonly=True), types.boolean)),
     "generate": (engine.generate, (GRAPH, _array(types.float64, 3), FLOATS, INTEGERS, MEMORY, types.boolean)),
     "locate": (engine.locate_hydrogens, (GRAPH, types.int64, types.boolean, INTEGERS)),
@@ -45,7 +47,7 @@ _spent = dict.fromkeys(KERNELS, 0.0)
 
 
 @cache
-def _is_cached(function: Callable, signature: tuple) -> bool:
+def _is_cached(function: Any, signature: tuple) -> bool:
     """Tell if a function was compiled by another process."""
     try:
         return function._cache.load_overload(signature, cpu_target.target_context) is not None
@@ -53,7 +55,7 @@ def _is_cached(function: Callable, signature: tuple) -> bool:
         return False
 
 
-def _is_ready(function: Callable, signature: tuple) -> bool:
+def _is_ready(function: Any, signature: tuple) -> bool:
     return bool(function.overloads) or _is_cached(function, signature)
 
 
@@ -110,7 +112,7 @@ def _interpreted_kernels() -> dict:
     return content | {"settle": fast["settle"]}
 
 
-def run_kernel(name: str, *args) -> float | int:
+def run_kernel(name: str, *args) -> Any:
     """Run one of the kernels, compiled once it would have taken less time than was spent without."""
     module, duration = KERNELS[name]
     function = getattr(module, name)

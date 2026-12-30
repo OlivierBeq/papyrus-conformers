@@ -32,6 +32,19 @@ class Graph:
     ATOM_FIELDS = ("number", "charge", "radical", "isotope", "stereo", "origin", "hybrid", "implicit", "coords")
     BOND_FIELDS = ("order", "bond_stereo", "aromatic")
 
+    number: list[int]
+    charge: list[int]
+    radical: list[int]
+    isotope: list[int]
+    stereo: list[int]
+    origin: list[int]
+    hybrid: list[int]
+    implicit: list[int]
+    coords: list[tuple[float, float, float]]
+    order: list[int]
+    bond_stereo: list[int]
+    aromatic: list[bool]
+
     def __init__(self) -> None:
         """Create an empty graph."""
         for field in (*self.ATOM_FIELDS, *self.BOND_FIELDS):

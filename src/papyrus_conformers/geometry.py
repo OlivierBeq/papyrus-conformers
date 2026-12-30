@@ -194,7 +194,7 @@ def superpose(
     deviation = 0.0
     for r, p in zip(reference, moving, strict=True):
         r, p = subtract(r, center_r), subtract(p, center_m)
-        dx, dy, dz = subtract(r, tuple(dot(row, p) for row in rotation))
+        dx, dy, dz = subtract(r, (dot(rotation[0], p), dot(rotation[1], p), dot(rotation[2], p)))
         # The order of the sums decides between mirror images that fit equally well
         deviation += dx * dx + dy * dy + dz * dz
     return [transform(point) for point in points], math.sqrt(deviation / len(reference))
@@ -317,7 +317,8 @@ def valence_vectors(
     :param bulk: function ranking the bulk of the neighbors, the bulkiest being placed trans
     :param random: generator of the directions of the fifth and next neighbors, which are left out without it
     """
-    placed, missing = [], []
+    placed: list[int] = []
+    missing: list[int] = []
     for nbr in graph.neighbors(atom):
         skip = (skip_hydrogens and graph.is_hydrogen(nbr)) or (skip_templates and graph.number[nbr] == TEMPLATE)
         (missing if skip else placed).append(nbr)
@@ -435,8 +436,8 @@ def _trigonal_vectors(
     if len(placed) == 2:
         if bulk and bulk(placed[1]) < bulk(placed[0]):
             placed = placed[::-1]
-        first, second = (subtract(center, coords[nbr]) for nbr in placed)
-        total = add(normalize(first), _normalize_last(second))
+        near, far = (subtract(center, coords[nbr]) for nbr in placed)
+        total = add(normalize(near), _normalize_last(far))
         return [add(center, scale(_normalize_last(total), length))]
     return []
 

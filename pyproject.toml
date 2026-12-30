@@ -108,4 +108,16 @@ convention = "pep257"
 
 [tool.mypy]
 python_version = "3.11"
+files = ["src"]
 exclude = ["build", "dist"]
+disable_error_code = ["func-returns-value"]
+
+[[tool.mypy.overrides]]
+module = ["llvmlite.*"]
+ignore_missing_imports = true
+
+# The stubs of RDKit are not valid Python
+[[tool.mypy.overrides]]
+module = ["rdkit.*"]
+follow_imports = "skip"
+follow_imports_for_stubs = true

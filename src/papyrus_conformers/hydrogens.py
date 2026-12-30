@@ -56,22 +56,23 @@ def _add_hydrogens(mol: Chem.Mol, is_compiled: bool) -> Chem.Mol:
     result = Chem.AddHs(result)
     if mol.GetNumConformers():
         locate_hydrogens(graph, mol)
-        set_coordinates(result, graph[4] if is_compiled else np.array(graph.coords), mol.GetConformer().Is3D())
+        coords = graph[4] if isinstance(graph, tuple) else np.array(graph.coords)
+        set_coordinates(result, coords, mol.GetConformer().Is3D())
     return result
 
 
 def locate_hydrogens(graph: Graph | tuple, mol: Chem.Mol) -> None:
     """Set the coordinates of a graph, compiled or not, from its molecule, around which added hydrogens are placed."""
-    points, is_compiled = get_positions(mol), isinstance(graph, tuple)
+    points = get_positions(mol)
     check_coordinates(points)
-    if is_compiled:
+    if isinstance(graph, tuple):
         graph[4][: len(points)] = points
     else:
         graph.coords[: len(points)] = map(tuple, points.tolist())
     if len(points) != 1 and not points.any():
         return
     is_3d = mol.GetConformer().Is3D()
-    if is_compiled:
+    if isinstance(graph, tuple):
         engine.locate_hydrogens(graph, len(points), is_3d, pack_random())
     else:
         orient_hydrogens(graph, sorted({graph.neighbors(atom)[0] for atom in range(len(points), len(graph))}), is_3d)

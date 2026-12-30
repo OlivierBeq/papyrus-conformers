@@ -35,7 +35,8 @@ class Perception:
         """Find a smallest set of smallest rings."""
         graph = self.graph
         count = len(graph.ends) - len(graph) + len(self.fragments)
-        uncovered, rings = set(self.ring_bonds), []
+        uncovered = set(self.ring_bonds)
+        rings: list[frozenset[int]] = []
         while len(rings) < count and uncovered:
             ring = smallest_ring(graph, min(uncovered), self.ring_bonds)
             rings.append(ring)
@@ -113,7 +114,7 @@ class Perception:
                     elif verdict:
                         mark(i)
                         changed = True
-            queue = set()
+            queue: set[int] = set()
             candidates = [i for i in range(len(self.smallest_rings)) if i not in marked and i not in excluded]
             for i, j in combinations(candidates, 2):
                 if self.rings[i] & self.rings[j]:

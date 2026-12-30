@@ -12,6 +12,10 @@ We enforce strict coding rules. :
 ```bash
     tox -e ruff
 ```
+ - Types are checked with
+```bash
+    tox -e mypy
+```
  - Pyroma checks if the installation information is sufficient
  ```bash
     tox -e pyroma
