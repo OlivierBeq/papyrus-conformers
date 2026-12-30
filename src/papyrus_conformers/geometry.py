@@ -8,6 +8,7 @@ from collections.abc import Callable
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, SP2, Graph
 from papyrus_conformers.rng import SubtractiveRandom
+from papyrus_conformers.trigonometry import arccosine
 
 EPSILON = 2.220446049250313e-16
 PI = 3.14159
@@ -81,10 +82,10 @@ def angle(a: Point, b: Point, c: Point) -> float:
 
 
 def dihedral(a: Point, b: Point, c: Point, d: Point) -> float:
-    """Get the signed dihedral angle between four points, in degrees."""
-    u, v, w = subtract(b, a), subtract(c, b), subtract(d, c)
-    first, second = cross(u, v), cross(v, w)
-    return math.atan2(norm(v) * dot(u, second), dot(first, second)) * 180.0 / PI
+    """Get the unsigned dihedral angle between four points in degrees, NaN if three of them are aligned."""
+    first, second = cross(subtract(a, b), subtract(c, b)), cross(subtract(b, c), subtract(d, c))
+    size = math.sqrt(dot(first, first) * dot(second, second))
+    return arccosine(min(max(dot(first, second) / size, -1.0), 1.0)) * 180.0 / PI if size > 0.0 else math.nan
 
 
 def jacobi(a: list[list[float]], sweeps: int = 30) -> tuple[list[float], list[list[float]]]:
@@ -402,7 +403,7 @@ def _sort_by_equatorial(graph: Graph, atom: int, vectors: list[Point]) -> None:
         # No dihedral to compare
         return
     coords = graph.coords
-    scores = [abs(dihedral(vector, coords[atom], coords[second], coords[third])) for vector in vectors]
+    scores = [dihedral(vector, coords[atom], coords[second], coords[third]) for vector in vectors]
     if scores[1] > scores[0]:
         vectors.reverse()
 

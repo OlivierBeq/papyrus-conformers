@@ -95,12 +95,13 @@ def test_sulfonium_closing_ring():
 @pytest.mark.parametrize(
     ("smiles", "expected"),
     [
-        # Sulfonium, radical, valence of a metal, and cage with superposed neighbors
+        # Sulfonium, radical, valence of a metal, cage with superposed neighbors, and aligned atoms
         ("C[S@+]1N[C@@H](C(O)=O)CC1", (1.6213, -1.9363, -1.2987)),
         ("CCC[S@+](CC1C=CC=CC=1)C", (7.9437, -1.2363, -0.1644)),
         ("C[C]1SC(C(NC=N)=O)=C(C)N1", (1.1535, -1.9061, -1.2667)),
         ("C[SnH2+](C)C", (-0.4719, -0.3388, -0.1358)),
         ("NC[C@@]1(C[C@@H]2C3)C[C@@H]([C@@H](O)[C@H]3C1)C2", (2.6392, -1.1927, 2.0663)),
+        ("CC(CCN(CC1CC1)CCN2CCOCC2)(C#N)C", (1.8731, -5.7555, -0.5225)),
     ],
 )
 def test_positions(smiles, expected):
