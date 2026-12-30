@@ -12,6 +12,8 @@ import llvmlite.binding
 import numba
 import numpy as np
 
+from papyrus_conformers.caching import cached_njit
+
 # Later versions of the library do not have the same rounding errors
 INTEL_PACKAGE = "icc_rt"
 INTEL_LIBRARIES = "libmmd.dll", "libimf.so"
@@ -45,7 +47,7 @@ def _table() -> np.ndarray:
 TABLE = _table()
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def _product(a, b):
     """Multiply two numbers and get the rounding error."""
     p = a * b
@@ -58,7 +60,7 @@ def _product(a, b):
     return p, ((ah * bh - p) + ah * bl + al * bh) + al * bl
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def _add(a, b):
     """Add two numbers and get the rounding error."""
     s = a + b
@@ -66,7 +68,7 @@ def _add(a, b):
     return s, (a - (s - t)) + (b - t)
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def _reduce(x):
     """Get the closest tabulated angle and small terms of the series around it."""
     k = int(x * STEPS + 0.5)
@@ -75,7 +77,7 @@ def _reduce(x):
     return k, r, r2 * (-0.5 + r2 * (1.0 / 24.0 - r2 / 720.0)), r * r2 * (-1.0 / 6.0 + r2 * (1.0 / 120.0 - r2 / 5040.0))
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def rounded_sine(x):
     """Get the correctly rounded sine of an angle between 0 and pi."""
     if x < 0.05 or x > 3.09:
@@ -87,7 +89,7 @@ def rounded_sine(x):
     return h + (f + (e + sl + cl * r + s * dc + c * ds))
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def rounded_arccosine(x):
     """Get the correctly rounded angle between 0 and pi of a cosine."""
     y = math.acos(x)
@@ -151,13 +153,13 @@ _sine = _register("papyrus_conformers_sine", "sine", rounded_sine)
 _arccosine = _register("papyrus_conformers_arccosine", "arccosine", rounded_arccosine)
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def sine(x):
     """Get the sine of an angle between 0 and pi."""
     return _sine(x)
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def arccosine(x):
     """Get the angle between 0 and pi of a cosine."""
     return _arccosine(x)

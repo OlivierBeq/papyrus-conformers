@@ -7,6 +7,7 @@ from rdkit import Chem
 from papyrus_conformers import (
     ConformerGenerationError,
     add_hydrogens,
+    caching,
     compilation,
     generate_3d,
     generator,
@@ -109,6 +110,18 @@ def test_failures():
     assert np.array_equal(positions(results[0]), positions(generate_3d(mols[0], add_hs=True)))
     assert [mol is None for mol in minimize(results)] == [False, True, True, False]
     assert add_hydrogens([]) == []
+
+
+def test_stamp_of_cache(tmp_path):
+    (tmp_path / "first.py").write_text("a = 1")
+    stamps = [caching.get_stamp(tmp_path)]
+    for name, text in (("first.py", "a = 2"), ("second.py", "")):
+        (tmp_path / name).write_text(text)
+        stamps.append(caching.get_stamp(tmp_path))
+    assert len(set(stamps)) == 3
+    functions = [function for function, _ in compilation.ENTRIES.values()]
+    functions += [getattr(module, name) for name, (module, _) in compilation.KERNELS.items()]
+    assert all(function._cache._cache_file._source_stamp == caching.STAMP for function in functions)
 
 
 def test_division_by_zero(not_compiled, monkeypatch):

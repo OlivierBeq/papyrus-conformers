@@ -4,9 +4,9 @@
 
 import math
 
-import numba
 import numpy as np
 
+from papyrus_conformers.caching import cached_njit
 from papyrus_conformers.trigonometry import arccosine, sine
 
 # Truncated values, which change the coordinates
@@ -16,7 +16,7 @@ TWO_PI = 6.28318
 CUTOFF_SQUARED = 49.0
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def bond_energy(x, atoms, r0, k, forces):
     """Add the forces of the bond terms and get their energy."""
     energy = 0.0
@@ -36,7 +36,7 @@ def bond_energy(x, atoms, r0, k, forces):
     return energy
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def angle_energy(x, atoms, theta0, k, forces):
     """Add the forces of the angle terms and get their energy."""
     energy = 0.0
@@ -73,7 +73,7 @@ def angle_energy(x, atoms, theta0, k, forces):
     return energy
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def torsion_energy(x, atoms, period, v, forces):
     """Add the forces of the torsion and improper terms, with a period of zero, and get their energy."""
     energy = 0.0
@@ -130,7 +130,7 @@ def torsion_energy(x, atoms, period, v, forces):
     return energy
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def nonbonded_energy(x, active, radii, flags, forces):
     """Add the forces between non-bonded atoms and get their energy."""
     energy = 0.0
@@ -164,7 +164,7 @@ def nonbonded_energy(x, active, radii, flags, forces):
     return energy
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def total_energy(x, active, bonds, angles, torsions, radii, flags, forces):
     """Compute the energy and the forces."""
     forces[:] = 0.0
@@ -174,7 +174,7 @@ def total_energy(x, active, bonds, angles, torsions, radii, flags, forces):
     return nonbonded_energy(x, active, radii, flags, forces) + bond + angle + torsion
 
 
-@numba.njit(cache=True)
+@cached_njit()
 def descend(x, active, bonds, angles, torsions, radii, flags, max_iterations, tolerance):
     """Minimize the energy in place by steepest descent, and get the number of iterations."""
     if max_iterations <= 0:

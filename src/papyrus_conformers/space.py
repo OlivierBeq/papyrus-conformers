@@ -4,9 +4,9 @@
 
 import math
 
-import numba
 import numpy as np
 
+from papyrus_conformers.caching import cached_njit
 from papyrus_conformers.elements import ELEMENTS, TEMPLATE
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, SP2, is_metal
 from papyrus_conformers.trigonometry import arccosine
@@ -24,9 +24,9 @@ COVALENT = np.array([element[1] for element in ELEMENTS])
 VALENCES = np.array([[*element[3], *[-1] * (7 - len(element[3]))] for element in ELEMENTS])
 METALS = np.array([is_metal(number) for number in range(len(ELEMENTS))])
 
-compiled = numba.njit(cache=True, error_model="numpy")
+compiled = cached_njit(error_model="numpy")
 # For functions that do not create arrays, whose references are not counted
-leaf = numba.njit(cache=True, error_model="numpy", _nrt=False)
+leaf = cached_njit(error_model="numpy", _nrt=False)
 
 
 @compiled
