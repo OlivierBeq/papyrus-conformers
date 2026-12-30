@@ -116,7 +116,17 @@ All functions also take several molecules, and return a list with `None` for tho
 mols_3d = generate_3d(mols, fast=True)
 ```
 
-Large files can be read in chunks of at least 10,000 molecules, for the calculation to be [compiled](#-performance).
+Large files can be read in chunks of at least 10,000 molecules, for the calculation to be [compiled](#-performance):
+
+```python
+from itertools import islice
+
+with Chem.ForwardSDMolSupplier("input.sdf") as supplier, Chem.SDWriter("output.sdf") as writer:
+    while chunk := list(islice(supplier, 10_000)):
+        for mol_3d in generate_3d(chunk, fast=True):
+            if mol_3d is not None:
+                writer.write(mol_3d)
+```
 
 A single molecule that cannot be processed raises a `ConformerGenerationError`:
 
