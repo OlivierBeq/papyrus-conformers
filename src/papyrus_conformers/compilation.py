@@ -89,7 +89,7 @@ def _interpreted_kernels() -> dict:
     for name in ("sine", "arccosine"):
         content[name] = trigonometry.get_intel(name) or functions[f"rounded_{name}"]
     fast = _interpret(quick)
-    fast.update(emulation.FUNCTIONS, arccosine=content["arccosine"])
+    fast.update(emulation.FUNCTIONS)
     return content | {"settle": fast["settle"]}
 
 

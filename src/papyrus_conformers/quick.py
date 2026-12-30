@@ -11,7 +11,6 @@ import numpy as np
 
 from papyrus_conformers.field import add_radii, cross_rows, place_active
 from papyrus_conformers.space import compiled, leaf
-from papyrus_conformers.trigonometry import arccosine
 from papyrus_conformers.vector import (
     add_up,
     fill_wide,
@@ -19,7 +18,6 @@ from papyrus_conformers.vector import (
     is_null,
     largest,
     load,
-    pack_wide,
     scatter,
     scatter_add,
     smallest,
@@ -44,13 +42,17 @@ STIFFNESS = 200.0
 @leaf
 def angle_of(cosine):
     """Get angles from their cosines, and their sines."""
-    a, b, c, d, e, f, g, h = unpack(cosine)
-    angle = pack_wide(
-        arccosine(np.float64(a)), arccosine(np.float64(b)), arccosine(np.float64(c)), arccosine(np.float64(d)),
-        arccosine(np.float64(e)), arccosine(np.float64(f)), arccosine(np.float64(g)), arccosine(np.float64(h)),
-    )
-    one = fill_wide(1.0)
-    return angle, square_root((one - cosine) * (one + cosine))
+    zero, one = fill_wide(0.0), fill_wide(1.0)
+    size = where_less(cosine, zero, zero - cosine, cosine)
+    # Abramowitz and Stegun, 4.4.46, faster than the library of Intel
+    value = fill_wide(-0.0012624911)
+    for term in (
+        0.0066700901, -0.0170881256, 0.0308918810, -0.0501743046, 0.0889789874, -0.2145988016, 1.5707963050,
+    ):
+        value = value * size + fill_wide(term)
+    root = square_root(one - size)
+    angle = root * value
+    return where_less(cosine, zero, fill_wide(math.pi) - angle, angle), root * square_root(one + size)
 
 @leaf
 def bond_energy(x, forces, atoms, terms, count):

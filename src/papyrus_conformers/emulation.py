@@ -12,11 +12,6 @@ def fill_wide(x: float) -> np.float32:
     return np.float32(x)
 
 
-def pack_wide(*values: float) -> np.ndarray:
-    """Make a vector of 8 numbers."""
-    return np.array(values, dtype=np.float32)
-
-
 def load(array: np.ndarray, index: int) -> np.ndarray:
     """Read consecutive numbers of an array."""
     return array[index:index + 8].copy()
@@ -82,7 +77,6 @@ def scatter_add(array: np.ndarray, index: np.ndarray, at: int, step: int, *value
 FUNCTIONS = {
     function.__name__: function
     for function in (
-        add_up, fill_wide, gather, is_null, largest, load, pack_wide, scatter, scatter_add, smallest, store, unpack,
-        where_less,
+        add_up, fill_wide, gather, is_null, largest, load, scatter, scatter_add, smallest, store, unpack, where_less,
     )
 } | {"square_root": np.sqrt}

@@ -102,19 +102,6 @@ def pack(typingctx, a, b, c, d):
     return vector(*[types.float64] * 4), codegen
 
 
-@intrinsic
-def pack_wide(typingctx, a, b, c, d, e, f, g, h):
-    """Make a vector of 8 numbers, rounded to single precision."""
-
-    def codegen(context, builder, sig, args):
-        value = ir.Constant(wide.value, ir.Undefined)
-        for i, x in enumerate(args):
-            value = builder.insert_element(value, builder.fptrunc(x, ir.FloatType()), ir.Constant(INDEX, i))
-        return value
-
-    return wide(*[types.float64] * 8), codegen
-
-
 def _repeat(kind: Vector):
     @intrinsic
     def repeat(typingctx, x):
