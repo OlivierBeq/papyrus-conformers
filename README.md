@@ -4,25 +4,25 @@
 
   # 🧊 papyrus-conformers
 
+  **Fast, deterministic generation of 3D coordinates of molecules with [RDKit](https://www.rdkit.org/)**
+
   [![PyPI version](https://img.shields.io/pypi/v/papyrus-conformers.svg)](https://pypi.org/project/papyrus-conformers/)
   [![Supported Python versions](https://img.shields.io/pypi/pyversions/papyrus-conformers.svg)](https://pypi.org/project/papyrus-conformers/)
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
   [![Tests](https://github.com/OlivierBeq/papyrus-conformers/actions/workflows/ci.yml/badge.svg)](https://github.com/OlivierBeq/papyrus-conformers/actions/workflows/ci.yml)
   [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+
+  [Quickstart](#-quickstart) • [Usage](#-usage) • [Performance](#-performance) • [Limitations](#-limitations) • [API](#-api) • [How it works](#-how-it-works)
 </div>
-
-Calculate the three-dimensional coordinates of [RDKit](https://www.rdkit.org/) molecules.
-
-Each molecule is divided into chains and ring systems, 3D coordinates are generated for each fragment and put together, and a few cycles of energy minimization clean up the structure. Any original coordinates, either 2D or 3D, are discarded.
 
 ## ✨ Features
 
-- 🧩 **Built from fragments**: chains and ring systems are laid out separately, then superposed onto one another.
-- 🔁 **Deterministic**: the same molecule always gets the same coordinates, if its atoms and bonds are in the same order.
-- 🧬 **Stereo aware**: the configurations of double bonds and tetrahedral stereocenters are corrected at the end.
-- 💧 **Hydrogens**: they can be placed around existing 2D or 3D coordinates, with or without calculating new ones.
-- 🔧 **Minimization**: any 3D structure can be minimized with the same force field.
-- ⚡ **Fast mode**: `fast=True` finds structures of the same quality in fewer steps.
+- 🧩 **One 3D structure per molecule**, built from its rings and chains, then cleaned up with a force field.
+- 🔁 **Deterministic**: the same input always gives the same coordinates.
+- 🧬 **Stereo aware**: double bonds and tetrahedral stereocenters get the right configuration.
+- 💧 **Hydrogens** can be added to existing 2D or 3D structures.
+- 🔧 **Minimization** of any 3D structure.
+- ⚡ **Fast**: less than 1 ms per molecule in large batches, and even less in fast mode.
 
 ## 📦 Installation
 
@@ -30,18 +30,9 @@ Each molecule is divided into chains and ring systems, 3D coordinates are genera
 pip install papyrus-conformers
 ```
 
-## 🛠 Requirements
+Python 3.11 or later is required. The dependencies are installed automatically: [RDKit](https://www.rdkit.org/docs/Install.html), [NumPy](https://numpy.org/), [Numba](https://numba.pydata.org/) and, on 64-bit x86 Windows and Linux, the maths library of Intel (proprietary, but free of charge).
 
-- Python 3.11+
-- [RDKit](https://www.rdkit.org/docs/Install.html)
-- [NumPy](https://numpy.org/)
-- [Numba](https://numba.pydata.org/)
-
-They are installed automatically, and so is the maths library of Intel (proprietary, but free of charge) on 64-bit x86 Windows and Linux.
-
-## 💡 Usage
-
-### Quickstart
+## 🚀 Quickstart
 
 ```python
 from rdkit import Chem
@@ -50,73 +41,61 @@ from papyrus_conformers import generate_3d
 mol = Chem.MolFromSmiles("CC(=O)Oc1ccccc1C(=O)O")
 mol_3d = generate_3d(mol)
 
-print(Chem.MolToMolBlock(mol_3d))
+Chem.MolToMolFile(mol_3d, "aspirin.mol")
 ```
 
-For many molecules, pass a [list](#many-molecules): it is [much faster](#-performance).
+The input is left untouched: you get a copy with the same atoms in the same order, and a single 3D conformer. Coordinates that the input already had are ignored.
 
-The input molecule is left untouched: a copy with a single 3D conformer is returned, with the same atoms in the same order.
+## 💡 Usage
 
-Structures are cleaned up with a variant of [Clean](#minimizemol-max_iterations1000-fastfalse), a fast and approximate force field that gives reasonable geometries to drug-sized molecules. It only depends on elements, hybridizations and bond types.
+| I want to... | Use |
+|---|---|
+| Generate 3D coordinates | `generate_3d(mol)` |
+| Keep the hydrogens | [`generate_3d(mol, add_hs=True)`](#hydrogens) |
+| Process many molecules | [`generate_3d(mols)`](#many-molecules) |
+| Go faster | [`generate_3d(mols, fast=True)`](#fast-mode) |
+| Clean up an existing 3D structure | [`minimize(mol_3d)`](#minimization) |
+| Only add hydrogens to a structure | [`add_hydrogens(mol)`](#hydrogens) |
+| Keep the bonds of a SMILES as written | [`read_smiles(smiles)`](#smiles) |
 
 ### Hydrogens
 
-Hydrogens are always considered in the calculation, but those that are implicit in the input are not returned. To keep them:
+Hydrogens always take part in the calculation, but those that are implicit in the input are only returned with `add_hs=True`:
 
 ```python
 mol_3d = generate_3d(mol, add_hs=True)
 ```
 
-If the input has 2D or 3D coordinates, hydrogens can start from their positions in it, those that are missing being placed around it first. The orientation of some groups, such as N-methylamines, depends on them:
+To place hydrogens around the current 2D or 3D coordinates, without calculating new ones:
+
+```python
+from papyrus_conformers import add_hydrogens
+
+mol_hs = add_hydrogens(mol_3d)
+```
+
+<details>
+<summary><b>Start from the hydrogens of the input</b></summary>
+
+The orientation of some groups, such as N-methylamines, depends on where hydrogens are at the start. If the input has 2D or 3D coordinates, its hydrogens can be used, those that are missing being placed around it first:
 
 ```python
 mol_3d = generate_3d(mol, add_hs=True, use_hs=True)
 ```
 
-Hydrogens can also be placed without calculating 3D coordinates:
-
-```python
-from papyrus_conformers import add_hydrogens
-
-mol_hs = add_hydrogens(mol)
-```
-
-### SMILES
-
-RDKit reorders the bonds of SMILES and changes their Kekulé structures, on which coordinates depend. To keep them as they are written:
-
-```python
-from papyrus_conformers import read_smiles
-
-mol_3d = generate_3d(read_smiles("CC(=O)OC1C(C(=O)O)=CC=CC=1"), add_hs=True)
-```
-
-### Minimization
-
-```python
-from papyrus_conformers import minimize
-
-mol_min = minimize(mol_3d)
-```
-
-### Fast mode
-
-```python
-mol_3d = generate_3d(mol, fast=True)
-mol_min = minimize(mol_3d, fast=True)
-```
-
-Energies are minimized in about 10 times fewer steps. Structures have similar energies and the same configurations, but not the same coordinates as those of the default mode.
+</details>
 
 ### Many molecules
 
-All functions also take several molecules, and return a list with `None` for those that cannot be processed:
+All functions but `read_smiles` also take several molecules. They then return a list, with `None` for those that cannot be processed:
 
 ```python
-mols_3d = generate_3d(mols, fast=True)
+smiles = ["CCO", "c1ccccc1", "CC(=O)Nc1ccc(O)cc1"]
+mols = [Chem.MolFromSmiles(s) for s in smiles]
+mols_3d = generate_3d(mols)
 ```
 
-Large files can be read in chunks of at least 10,000 molecules, for the calculation to be [compiled](#-performance):
+Prefer lists to loops, as [large ones are much faster](#-performance). Read large files in chunks of at least 10,000 molecules:
 
 ```python
 from itertools import islice
@@ -128,20 +107,160 @@ with Chem.ForwardSDMolSupplier("input.sdf") as supplier, Chem.SDWriter("output.s
                 writer.write(mol_3d)
 ```
 
+### Fast mode
+
+```python
+mol_3d = generate_3d(mol, add_hs=True, fast=True)
+```
+
+Energies are minimized in about 10 times fewer steps. Structures have similar energies and the same configurations as in the default mode, but not the same coordinates. Use the same mode throughout a project to compare them.
+
+### Minimization
+
+Any 3D structure can be minimized, if its hydrogens are explicit:
+
+```python
+from papyrus_conformers import minimize
+
+mol_min = minimize(mol_3d)
+```
+
+The [force field](#-how-it-works) is fast and approximate, and gives reasonable geometries to drug-sized molecules.
+
+### SMILES
+
+Coordinates depend on the order of the bonds and on the Kekulé structure, which RDKit changes when it reads a SMILES. To keep them as they are written:
+
+```python
+from papyrus_conformers import read_smiles
+
+mol_3d = generate_3d(read_smiles("CC(=O)OC1C(C(=O)O)=CC=CC=1"))
+```
+
+### Errors
+
 A single molecule that cannot be processed raises a `ConformerGenerationError`:
 
 ```python
 from papyrus_conformers import ConformerGenerationError
 
-with Chem.SDMolSupplier("input.sdf") as supplier, Chem.SDWriter("output.sdf") as writer:
-    for mol in supplier:
-        if mol is None:
-            continue
-        try:
-            writer.write(generate_3d(mol))
-        except ConformerGenerationError as e:
-            print(f"Skipped: {e}")
+try:
+    mol_3d = generate_3d(mol)
+except ConformerGenerationError as e:
+    print(f"Skipped: {e}")
 ```
+
+## ⚡ Performance
+
+Average times per molecule on one core of an Intel Core i9-13950HX, for 1,000 drug-like molecules of 50 atoms, hydrogens included:
+
+| Function | Default | `fast=True` |
+|---|---|---|
+| `generate_3d` | 0.7 ms | 0.35 ms |
+| `minimize` | 0.9 ms | 0.18 ms |
+| `add_hydrogens` | 0.1 ms | |
+
+These times are reached once the calculation is compiled. This takes about a minute, once per installation, so it is only done for large batches:
+
+| Molecules given at once | What is compiled | Time per molecule |
+|---|---|---|
+| Less than 8, or 30 with `fast=True` | Nothing | About 0.2 s |
+| Up to 9,999 | Energy functions, in 2 s, or 6 s with `fast=True` | 2 to 6 ms |
+| 10,000 or more | Everything, in about a minute | See above |
+
+- **Coordinates are the same** whatever is compiled.
+- **Compiled code is kept**: once it is there, even a single molecule benefits from it.
+- **Loops never trigger the long compilation**, however many molecules are given one by one.
+- **Memory**: fragments are kept to be used again in other molecules, in up to about 32 MB for each mode.
+
+## 🚧 Limitations
+
+**Conformers**
+
+- Only one is generated, which is neither the global minimum nor a bioactive conformation.
+- Bonds may be stretched in cages such as cubane, and in some spiro and fused rings of macrocycles.
+
+**Reproducibility**
+
+- Another order of atoms or bonds, or another Kekulé structure, may give another conformer. Read SMILES with [`read_smiles`](#smiles) and files with `sanitize=False` to keep them.
+- Coordinates may differ without the maths library of Intel, e.g. on macOS, as the minimization is sensitive to rounding errors.
+
+**Stereochemistry**
+
+- Unspecified stereocenters and double bonds get an arbitrary configuration.
+- Configurations are not guaranteed in strained ring systems, nor for sulfoniums and phosphorus and sulfur acids, such as `P(=O)(O)`.
+- Atropisomers and non-tetrahedral metal centers are not enforced.
+
+<details>
+<summary><b>Where stereochemistry is read from</b></summary>
+
+- It is read from the molecule, not from its coordinates. RDKit's file parsers already assign it from the coordinates; otherwise call `Chem.AssignStereochemistryFrom3D` first.
+- Only double bonds of 2D mol blocks, and those without stereochemistry, are kept as they were drawn. This may differ from RDKit if both substituents of an atom are on the same side of the bond.
+- Mol blocks without coordinates do not tell the configurations of double bonds. To keep them, start from the SMILES or set the stereo of the bonds.
+
+</details>
+
+## 📖 API
+
+### `generate_3d`
+
+```python
+generate_3d(mol, add_hs=False, random=None, use_hs=False, fast=False)
+```
+
+| Parameter | Description |
+|---|---|
+| `mol` | RDKit molecule, with or without coordinates, or several ones. |
+| `add_hs` | Return the hydrogens added for the calculation. |
+| `random` | `SubtractiveRandom` generator to [share between molecules](#more-than-4-neighbors), a new one by default. |
+| `use_hs` | Start from the hydrogens of the input. Without coordinates, it changes nothing. |
+| `fast` | Minimize energies in fewer steps, for other coordinates of the same quality. |
+
+**Returns** a copy of the molecule with a single 3D conformer.
+
+**Raises** `ConformerGenerationError` if the molecule cannot be sanitized, contains elements beyond lawrencium or if its coordinates cannot be generated, and `ValueError` if it is empty.
+
+### `minimize`
+
+```python
+minimize(mol, max_iterations=1000, fast=False)
+```
+
+| Parameter | Description |
+|---|---|
+| `mol` | RDKit molecule with 3D coordinates and explicit hydrogens, or several ones. |
+| `max_iterations` | Largest number of steps. |
+| `fast` | Use fewer steps, for other coordinates of similar energy. |
+
+**Returns** a copy of the molecule with minimized coordinates. Atoms are slightly moved first, even with `max_iterations=0`.
+
+**Raises** `ValueError` without 3D coordinates.
+
+### `add_hydrogens`
+
+```python
+add_hydrogens(mol)
+```
+
+**Returns** a copy of the molecule with explicit hydrogens, [placed around its coordinates](#-how-it-works) if it has any. Those that are already explicit only move if others are added to the same atom.
+
+**Raises** the same errors as `generate_3d` for invalid and empty molecules.
+
+### `read_smiles`
+
+```python
+read_smiles(smiles)
+```
+
+**Returns** a molecule with the bonds in the order of the SMILES, its Kekulé structure, and the configurations of all double bonds with `/` and `\`, even those with identical substituents. Its aromaticity is not perceived: call `Chem.SanitizeMol` on the result for that.
+
+**Raises** `ConformerGenerationError` if the SMILES is not valid.
+
+### `ConformerGenerationError`
+
+A `ValueError`, raised for single molecules only: lists contain `None` instead.
+
+### More than 4 neighbors
 
 Atoms with more than 4 neighbors, e.g. in hexafluorophosphates, get random directions. Each molecule gets its own by default, whatever the ones processed before. To draw them one after the other for a whole file, share a generator:
 
@@ -152,31 +271,31 @@ random = SubtractiveRandom()
 mols_3d = [generate_3d(mol, random=random) for mol in mols]
 ```
 
-## 📖 API
+## 🔬 How it works
 
-### `generate_3d(mol, add_hs=False, random=None, use_hs=False, fast=False)`
+1. **Prepare**: set coordinates and hydrogens aside, and perceive rings, aromaticity and hybridizations.
+2. **Divide** the molecule into ring systems and chains.
+3. **Build** each fragment: rings as regular polygons, chains as zigzags.
+4. **Assemble** the fragments by superposing the atoms they share.
+5. **Add hydrogens** along the free directions around each atom.
+6. **Clean up**: minimize the energy if atoms are too close, then correct wrong configurations.
 
-| Parameter | Description |
-|---|---|
-| `mol` | RDKit molecule, with or without coordinates, or several ones. |
-| `add_hs` | Keep the hydrogens added for the calculation in the returned molecule. |
-| `random` | `SubtractiveRandom` generator to share between molecules, a new one by default. |
-| `use_hs` | Start from the hydrogens of the input, those that are missing being placed around its coordinates. Without coordinates, it changes nothing. |
-| `fast` | Minimize energies in fewer steps, for other coordinates of the same quality. |
+The components of salts and mixtures are laid side by side.
 
-Returns a copy of the molecule with a single 3D conformer, or a list of them.
+<details>
+<summary><b>Steps in detail</b></summary>
 
-Raises `ConformerGenerationError` (a `ValueError`) if the molecule cannot be sanitized, contains elements beyond lawrencium or if its coordinates cannot be generated, and `ValueError` for empty molecules.
+- **Division**: bonds outside of rings are divided into chains, starting with those between two rings, then the longest.
+- **Fragments**: they are flat, with bonds of 1.5 Å. Rings are then minimized.
+- **Assembly**: fragments are first superposed within each ring system and each group of chains, which are then minimized, then around the largest ring system. Missing neighbors are represented by placeholders.
+- **Cleaning**: the energy is minimized in at most 200 steps. The surroundings of corrected stereocenters are minimized again.
 
-### `read_smiles(smiles)`
+</details>
 
-Returns the molecule with its bonds in the order of the SMILES, its Kekulé structure, and the configurations of all double bonds with `/` and `\`, even those with identical substituents. Its aromaticity is not perceived: call `Chem.SanitizeMol` on the result for that. Raises `ConformerGenerationError` if the SMILES is not valid.
+<details>
+<summary><b>Force field</b></summary>
 
-### `minimize(mol, max_iterations=1000, fast=False)`
-
-Returns a copy of the molecule, whose energy was minimized from its 3D coordinates. It needs explicit hydrogens. Atoms are first moved by at most 0.0005 Å along each axis, even with `max_iterations=0`. Raises `ValueError` without 3D coordinates.
-
-The force field is a variant of Clean, described by [Hahn (1995)](https://doi.org/10.1021/jm00012a007). It has no atom types: its parameters only depend on elements, hybridizations and bond types.
+It is a variant of Clean, described by [Hahn (1995)](https://doi.org/10.1021/jm00012a007). It has no atom types: its parameters only depend on elements, hybridizations and bond types.
 
 | Term | Energy | Parameters |
 |---|---|---|
@@ -188,15 +307,28 @@ The force field is a variant of Clean, described by [Hahn (1995)](https://doi.or
 
 Hydrogens of carbons that are not stereocenters are not atoms of the force field: they increase the radius of their carbon by 0.08 Å each, and are placed again at the end.
 
-The energy is minimized by steepest descent, until it converges or after `max_iterations` steps. The step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 Å at a time. With `fast=True`, it is minimized by L-BFGS in single precision, after moving atoms by at most 0.005 Å along each axis.
-
 Compared to the publication, there is no electrostatic term, angles and out-of-plane terms are harmonic in the angle itself, the van der Waals cutoff is 7 Å without switching function instead of 8, and some constants and radii differ.
 
-### `add_hydrogens(mol)`
+</details>
 
-Returns a copy of the molecule with explicit hydrogens, placed around its 2D or 3D coordinates if it has any. Raises the same errors for invalid and empty molecules.
+<details>
+<summary><b>Minimization</b></summary>
 
-In 2D, hydrogens are 1 Å away from their atom, in a direction that depends on its other neighbors:
+| | Default | `fast=True` |
+|---|---|---|
+| Method | Steepest descent | L-BFGS in single precision |
+| First move of atoms, along each axis | At most 0.0005 Å | At most 0.005 Å |
+
+It stops when the energy converges or after `max_iterations` steps. By default, the step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 Å at a time.
+
+</details>
+
+<details>
+<summary><b>Placement of hydrogens around existing coordinates</b></summary>
+
+In 3D, they are placed along the free directions of the atom, at the sum of the covalent radii.
+
+In 2D, they are 1 Å away from their atom, in a direction that depends on its other neighbors:
 
 | Neighbors | Direction of hydrogens |
 |---|---|
@@ -206,55 +338,7 @@ In 2D, hydrogens are 1 Å away from their atom, in a direction that depends on i
 | 3 | Between the two smallest neighbors, or between the two outer bonds of fused rings. |
 | 4 or more | Random. |
 
-In 3D, they are placed along the free directions of the atom, at the sum of the covalent radii. Hydrogens that are already explicit only move if others are added to the same atom.
-
-## 🔬 How it works
-
-1. **Preparation**: coordinates are discarded and hydrogens are set aside. Rings, aromaticity and hybridizations are perceived.
-2. **Division**: the molecule is divided into ring systems, and the bonds outside of rings into chains, starting with those between two rings, then the longest.
-3. **Fragment coordinates**: rings are laid out as regular polygons and chains as zigzags, both flat with bonds of 1.5 Å, and rings are minimized.
-4. **Assembly**: fragments are superposed onto one another through their common atoms, first within each ring system and each group of chains, which are then minimized, then around the largest ring system. Missing neighbors are represented by placeholders.
-5. **Hydrogens**: they are placed along the free directions around each atom.
-6. **Cleaning**: if atoms are too close, the energy is minimized by at most 200 steps of steepest descent. Double bonds and stereocenters with the wrong configuration are then corrected, and the surroundings of the latter are minimized.
-
-The force field is described with [`minimize`](#minimizemol-max_iterations1000-fastfalse).
-
-The components of salts and mixtures are laid side by side.
-
-## ⚡ Performance
-
-Average times for 1,000 drug-like molecules of 50 atoms, hydrogens included, on one core of an Intel Core i9-13950HX:
-
-| Function | Default | `fast=True` |
-|---|---|---|
-| `generate_3d` | 0.7 ms | 0.35 ms |
-| `minimize` | 0.9 ms | 0.18 ms |
-| `add_hydrogens` | 0.1 ms | |
-
-These are the times once the calculation is compiled, which takes about a minute, once per installation. It is only done when it saves time:
-
-| Molecules given at once | Compiled | Time per molecule |
-|---|---|---|
-| Less than 8, or 30 with `fast=True` | Nothing | About 0.2 s |
-| Up to 9,999 | Energy functions, in 2 seconds, or 6 with `fast=True` | 2 to 6 ms |
-| 10,000 or more | The whole calculation, in about a minute | See above |
-
-Whatever was compiled before, even by another process, is always used. Molecules given one by one never trigger the long compilation, however many they are. Coordinates are the same in all cases, with and without `fast`.
-
-Minimized fragments are kept in memory, up to about 32 MB for each mode, and used again when they occur in other molecules.
-
-## 🚧 Limitations
-
-- One conformer is generated, which is neither the global minimum nor a bioactive conformation.
-- Stereochemistry is read from the molecule, not from its coordinates. RDKit's file parsers already assign it from the coordinates; otherwise call `Chem.AssignStereochemistryFrom3D` first. Only double bonds of 2D mol blocks, and those without stereochemistry, are kept as they were drawn, which may differ from RDKit if both substituents of an atom are on the same side of the bond.
-- Another order of atoms or bonds, or another Kekulé structure, may give another conformer. To keep the bond orders of a file, read it with `sanitize=False`.
-- Coordinates may differ without the maths library of Intel, e.g. on macOS, as the minimization is sensitive to rounding errors.
-- Mol blocks without coordinates do not tell the configurations of double bonds. To keep them, start from the SMILES or set the stereo of the bonds.
-- The configurations of some phosphorus and sulfur stereocenters are not reliable: those of acids, such as `P(=O)(O)`, and of sulfoniums.
-- Unspecified stereocenters and double bonds get an arbitrary configuration.
-- Configurations are not guaranteed in strained ring systems.
-- Bonds may be stretched in cages such as cubane, and in some spiro and fused rings of macrocycles.
-- The configuration of atropisomers and of non-tetrahedral metal centers is not enforced.
+</details>
 
 ## 📚 Learn more
 
