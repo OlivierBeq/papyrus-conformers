@@ -6,6 +6,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem
 
 from papyrus_conformers import SubtractiveRandom, add_hydrogens, generate_3d, generator, minimize, read_smiles, reader
+from papyrus_conformers import smiles as reading
 from papyrus_conformers.conversion import convert, get_coordinates
 from papyrus_conformers.forcefield import ForceField
 from papyrus_conformers.generator import build_coordinates
@@ -130,6 +131,27 @@ def test_reading(smiles, read):
     columns = [0, 1, 2, 3, 4, 5, 8]
     assert np.array_equal(result[1][:, columns], expected[1][:, columns])
     assert np.array_equal(result[3], expected[3])
+
+
+@pytest.mark.parametrize("read", [Chem.MolFromSmiles, read_smiles])
+@pytest.mark.parametrize(
+    "smiles", ["CC(=O)Oc1ccccc1C(=O)O", "C[C@H](N)C(=O)O", "C/C=C\\C", "C[N+](C)(C)CC([O-])=O", "[2H]C#N", "C" * 256],
+)
+def test_binary_form_is_read(monkeypatch, smiles, read):
+    """Fails if another version of RDKit makes all molecules go through the slow conversion."""
+
+    def fail(mol):
+        raise AssertionError("The binary form was not read")
+
+    monkeypatch.setattr(reader, "convert", fail)
+    mol = read(smiles)
+    for has_configurations in (True, False):
+        assert reader.read_graph(mol, has_configurations)[0][0] == Chem.AddHs(mol).GetNumAtoms()
+
+
+@pytest.mark.parametrize("smiles", ["CC(=O)Oc1ccccc1C(=O)O", "C[C@H](N)C(=O)O", "C/C=C\\C"])
+def test_binary_form_is_reordered(smiles):
+    assert reading._reorder(smiles, Chem.MolFromSmiles(smiles, reading.PARAMETERS)) is not None
 
 
 def test_radical_of_mol_block():
