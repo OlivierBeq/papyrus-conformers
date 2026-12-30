@@ -54,6 +54,8 @@ The first calculation takes a few seconds, as the energy functions are compiled.
 
 The input molecule is left untouched: a copy with a single 3D conformer is returned, with the same atoms in the same order.
 
+Structures are cleaned up with a variant of [Clean](#minimizemol-max_iterations1000), a fast and approximate force field that gives reasonable geometries to drug-sized molecules. It only depends on elements, hybridizations and bond types.
+
 ### Hydrogens
 
 Hydrogens are always considered in the calculation, but those that are implicit in the input are not returned. To keep them:
@@ -143,6 +145,22 @@ Returns the molecule with its bonds in the order of the SMILES, its Kekulé stru
 
 Returns a copy of the molecule, whose energy was minimized from its 3D coordinates. It needs explicit hydrogens. Atoms are first moved by at most 0.0005 angstroms along each axis, even with `max_iterations=0`. Raises `ValueError` without 3D coordinates.
 
+The force field is a variant of Clean, described by [Hahn (1995)](https://doi.org/10.1021/jm00012a007). It has no atom types: its parameters only depend on elements, hybridizations and bond types.
+
+| Term | Energy | Parameters |
+|---|---|---|
+| Bonds | *K*(*r* − *r*₀)² | *r*₀ is the sum of the covalent radii, scaled by hybridization (sp² 0.95, sp 0.90) and bond type (double 0.91, aromatic 0.95, triple 0.87). *K* is 100, 300, 500 and 600 for single, double, aromatic and triple bonds. |
+| Angles | *K*(*θ* − *θ*₀)² | *θ*₀ is 109.5° for sp³ (*K* = 60), 120° for sp² (70) and 180° for sp atoms (80). It is 80° and 100° for sp³ atoms of 3- and 4-membered rings. |
+| Torsions | *K*(1 ± cos *Nφ*) | Staggered between sp³ atoms (*N* = 3, *K* = 1), planar between sp² atoms (*N* = 2, *K* = 15, or 2 for single bonds) and between sp² and sp³ atoms (*N* = 2, *K* = 0.2, or 10 next to some N and O). Hydrogens of carbons increase *K*. |
+| Out of plane | ½*Kφ*² | *K* is 40, for sp² atoms with three neighbors. |
+| Van der Waals | *K*((*R*/*r*)¹² − 2(*R*/*r*)⁶) | *R* is the sum of the van der Waals radii, scaled by 0.75 for atoms three bonds apart. *K* is 0.1 for all pairs up to 7 angstroms. |
+
+Hydrogens of carbons that are not stereocenters are not atoms of the force field: they increase the radius of their carbon by 0.08 angstroms each, and are placed again at the end.
+
+The energy is minimized by steepest descent, until it converges or after `max_iterations` steps. The step grows while the energy decreases and is halved otherwise, and atoms move by at most 0.4 angstroms at a time.
+
+Compared to the publication, there is no electrostatic term, angles and out-of-plane terms are harmonic in the angle itself, the van der Waals cutoff is 7 angstroms without switching function instead of 8, and some constants and radii differ.
+
 ### `add_hydrogens(mol)`
 
 Returns a copy of the molecule with explicit hydrogens, placed around its 2D or 3D coordinates if it has any. Raises the same errors for invalid and empty molecules.
@@ -168,7 +186,7 @@ In 3D, they are placed along the free directions of the atom, at the sum of the 
 5. **Hydrogens**: they are placed along the free directions around each atom.
 6. **Cleaning**: if atoms are too close, the energy is minimized by at most 200 steps of steepest descent. Double bonds and stereocenters with the wrong configuration are then corrected, and the surroundings of the latter are minimized.
 
-The force field has terms for bonds, angles, torsions, planarity and non-bonded atoms. Hydrogens of carbons that are not stereocenters are left out of it, and placed again at the end.
+The force field is described with [`minimize`](#minimizemol-max_iterations1000).
 
 The components of salts and mixtures are laid side by side.
 
@@ -187,6 +205,7 @@ The components of salts and mixtures are laid side by side.
 
 ## 📚 Learn more
 
+- M. Hahn, *Receptor Surface Models. 1. Definition and Construction*, J. Med. Chem. 1995, 38 (12), 2080-2090. [DOI: 10.1021/jm00012a007](https://doi.org/10.1021/jm00012a007). The force field is described in its appendix.
 - [papyrus-tautomers](https://github.com/OlivierBeq/papyrus-tautomers), to enumerate and canonicalize tautomers.
 - [Papyrus-scripts](https://github.com/OlivierBeq/Papyrus-scripts), to work with the Papyrus bioactivity dataset.
 
