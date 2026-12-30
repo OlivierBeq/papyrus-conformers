@@ -20,10 +20,11 @@ FRAGMENTS = 1 << 16
 
 
 @cache
-def get_polygons(largest: int = LARGEST_RING) -> np.ndarray:
-    """Get the 2D coordinates of regular polygons by number of vertices, up to one that may be beyond the usual ones."""
+def get_polygons(*others: int) -> np.ndarray:
+    """Get the 2D coordinates of regular polygons by number of vertices, the usual ones and others."""
+    largest = max((LARGEST_RING, *others))
     result = np.full((largest + 1, largest + 1, 2), np.nan)
-    for size in {*range(3, min(largest, LARGEST_RING) + 1), largest}:
+    for size in (*range(3, LARGEST_RING + 1), *others):
         turn = RING_TURN / size
         radius = RING_LENGTH / math.sqrt((1.0 - cos_sin(turn)[0]) * 2.0)
         angle = turn + turn

@@ -77,6 +77,8 @@ SMILES = [
     "C1C23C4C2C143",
     "[H]/C(C)=C(/[H])C",
     "O=[Se]=O",
+    # Two sizes of rings beyond the usual ones
+    f"C1{'C' * 33}C1.C1{'C' * 38}C1",
 ]
 
 

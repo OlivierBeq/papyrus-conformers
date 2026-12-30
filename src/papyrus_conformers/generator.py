@@ -82,9 +82,9 @@ def _generate_3d(
 def _run_engine(graph: tuple, random: SubtractiveRandom | None, fast: bool) -> np.ndarray:
     """Set the coordinates of a compiled graph."""
     state, jitter, memory = pack_random(random), get_jitter(len(graph[1])), get_memory(fast)
-    missing = generate(graph, get_polygons(), jitter, state, memory, fast)
-    while missing:
-        missing = generate(graph, get_polygons(missing), jitter, state, memory, fast)
+    sizes: tuple[int, ...] = ()
+    while missing := generate(graph, get_polygons(*sizes), jitter, state, memory, fast):
+        sizes += (missing,)
     if random is not None:
         unpack_random(state, random)
     return graph[4]
