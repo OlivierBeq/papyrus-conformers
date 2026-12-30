@@ -165,6 +165,7 @@ def test_stamp_of_cache(tmp_path):
     functions = [function for function, _ in compilation.ENTRIES.values()]
     functions += [getattr(module, name) for name, (module, _) in compilation.KERNELS.items()]
     assert all(function._cache._cache_file._source_stamp == caching.STAMP for function in functions)
+    assert caching.get_key() == caching.get_key() != caching.STAMP
 
 
 def test_division_by_zero(not_compiled, monkeypatch):

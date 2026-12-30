@@ -134,5 +134,8 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
+# Numba
+.numba_cache/
+
 # Data folder
 data/

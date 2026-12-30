@@ -9,6 +9,7 @@ from typing import Any
 
 import numba
 import rdkit
+from llvmlite import binding
 
 
 def get_stamp(folder: Path) -> str:
@@ -20,6 +21,12 @@ def get_stamp(folder: Path) -> str:
 
 
 STAMP = get_stamp(Path(__file__).parent)
+
+
+def get_key() -> str:
+    """Hash all that compiled code depends on, to know if it can be reused on another computer."""
+    parts = STAMP, numba.__version__, binding.get_host_cpu_name(), binding.get_host_cpu_features().flatten()
+    return hashlib.sha256(" ".join(parts).encode()).hexdigest()
 
 
 def cached_njit(**options: Any) -> Callable:

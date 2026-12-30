@@ -30,6 +30,8 @@ jobs:
 
   tests:
     runs-on: ${{ matrix.os }}
+    env:
+      NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
     strategy:
       fail-fast: false
       matrix:
@@ -42,4 +44,13 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: pip install -e ".[testing]" pytest-cov
+      # Compiled code depends on the sources, the version of Numba and the processor
+      - name: Get the key of compiled code
+        id: numba
+        shell: bash
+        run: python -c "from papyrus_conformers.caching import get_key; print('key=' + get_key())" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        with:
+          path: .numba_cache
+          key: numba-${{ runner.os }}-${{ matrix.python-version }}-${{ steps.numba.outputs.key }}
       - run: pytest tests/ --cov=src/papyrus_conformers --cov-report=term-missing -x
