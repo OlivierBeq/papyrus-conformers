@@ -2,6 +2,7 @@
 
 """Choice between compiled and Python code, compiling only when it takes less time than it saves."""
 
+import logging
 import time
 from collections.abc import Callable, Iterable
 from functools import cache
@@ -13,6 +14,8 @@ from numba.core.registry import cpu_target
 from rdkit import Chem
 
 from papyrus_conformers import emulation, engine, kernels, quick, reader, trigonometry
+
+LOGGER = logging.getLogger(__name__)
 
 # Number of molecules from which compiling the whole calculation is worth it
 BATCH = 10_000
@@ -63,13 +66,20 @@ def process(mol: Chem.Mol | Iterable[Chem.Mol | None], names: Iterable[str], fun
     is_compiled = all(_is_ready(*ENTRIES[name]) for name in names)
     if mol is None or isinstance(mol, Chem.Mol):
         return function(mol, is_compiled)
-    mols, results = list(mol), []
+    if isinstance(mol, str):
+        raise TypeError("Expected RDKit molecules, not a string")
+    mols: list[Chem.Mol | None] = list(mol)
+    results: list[Chem.Mol | None] = []
     for name in _spent:
         _spent[name] += len(mols) * INTERPRETED_TIME
     for item in mols:
         try:
             results.append(function(item, is_compiled or len(mols) >= BATCH))
         except ValueError:
+            results.append(None)
+        except Exception:
+            # An unexpected error must not discard the other molecules
+            LOGGER.warning("Could not process molecule %d", len(results), exc_info=True)
             results.append(None)
     return results
 

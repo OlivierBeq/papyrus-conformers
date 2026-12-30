@@ -112,6 +112,18 @@ def test_failures():
     assert add_hydrogens([]) == []
 
 
+def test_unexpected_errors(caplog):
+    mols = [Chem.MolFromSmiles("CCO"), "CCO", 1, Chem.MolFromSmiles("CC")]
+    assert [mol is None for mol in generate_3d(mols)] == [False, True, True, False]
+    assert [record.message for record in caplog.records] == [f"Could not process molecule {i}" for i in (1, 2)]
+
+
+@pytest.mark.parametrize("function", [generate_3d, minimize, add_hydrogens])
+def test_string(function):
+    with pytest.raises(TypeError, match="not a string"):
+        function("CCO")
+
+
 @pytest.mark.parametrize("is_compiled", [True, False])
 @pytest.mark.parametrize("fast", [True, False])
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), 1e200])

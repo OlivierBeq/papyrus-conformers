@@ -28,7 +28,9 @@ class ConformerGenerationError(ValueError):
 
 
 def check_molecule(mol: Chem.Mol | None) -> None:
-    """Raise an error if a molecule has no atoms."""
+    """Raise an error if this is not a molecule with atoms."""
+    if mol is not None and not isinstance(mol, Chem.Mol):
+        raise TypeError(f"Expected an RDKit molecule, not {type(mol).__name__}")
     if mol is None or mol.GetNumAtoms() == 0:
         raise ValueError("Cannot generate the coordinates of an empty molecule")
 
