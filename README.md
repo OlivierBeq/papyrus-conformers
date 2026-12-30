@@ -1,5 +1,7 @@
 <div align="center">
 
+  <img src="https://raw.githubusercontent.com/OlivierBeq/papyrus-conformers/HEAD/figures/papyrus-conformers-logo.png" alt="papyrus-conformers logo" width="231">
+
   # 🧊 papyrus-conformers
 
   [![PyPI version](https://img.shields.io/pypi/v/papyrus-conformers.svg)](https://pypi.org/project/papyrus-conformers/)
