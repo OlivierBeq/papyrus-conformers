@@ -52,7 +52,7 @@ testpaths = ["tests"]
 [tool.coverage.run]
 source = ["src/papyrus_conformers"]
 # Compiled code is not measured
-omit = ["*/__main__.py", "*/engine.py", "*/field.py", "*/reader.py", "*/rings.py", "*/space.py", "*/vector.py"]
+omit = ["*/__main__.py", "*/engine.py", "*/field.py", "*/quick.py", "*/reader.py", "*/rings.py", "*/space.py", "*/vector.py"]
 
 [tool.coverage.report]
 fail_under = 95

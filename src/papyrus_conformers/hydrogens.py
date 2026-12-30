@@ -2,12 +2,14 @@
 
 """Placement of hydrogens around the atoms of molecules that already have 2D or 3D coordinates."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
+import numpy as np
 from rdkit import Chem
 
 from papyrus_conformers import engine
-from papyrus_conformers.conversion import check_molecule, get_positions, set_coordinates
+from papyrus_conformers.compilation import process
+from papyrus_conformers.conversion import check_molecule, convert, get_positions, set_coordinates
 from papyrus_conformers.elements import covalent_radius
 from papyrus_conformers.geometry import (
     Point,
@@ -34,33 +36,44 @@ RING_DIRECTIONS = ((-0.5, 0.87, 0.0), (-0.5, -0.87, 0.0), (0.5, 0.87, 0.0))
 LONE_DIRECTIONS = ((1.0, 0.0, 0.0), (-0.5, 0.87, 0.0), (-0.5, -0.87, 0.0))
 
 
-def add_hydrogens(mol: Chem.Mol) -> Chem.Mol:
+def add_hydrogens(mol: Chem.Mol | Iterable[Chem.Mol]) -> Chem.Mol | list[Chem.Mol | None]:
     """Add the implicit hydrogens of a molecule, placed around its 2D or 3D coordinates.
 
     Hydrogens that are already explicit are only moved if others are added to the same atom.
 
-    :param mol: molecule to add hydrogens to, left untouched
-    :return: a copy of the molecule with explicit hydrogens
-    :raises ConformerGenerationError: if the molecule is not valid
+    :param mol: molecule to add hydrogens to, left untouched, or several ones
+    :return: a copy of the molecule with explicit hydrogens, or a list of them with None for those that are not valid
+    :raises ConformerGenerationError: if the only molecule is not valid
     """
+    return process(mol, ["read", "locate"], _add_hydrogens)
+
+
+def _add_hydrogens(mol: Chem.Mol, is_compiled: bool) -> Chem.Mol:
     check_molecule(mol)
-    graph = read_graph(mol, has_configurations=False)
+    graph = read_graph(mol, has_configurations=False) if is_compiled else convert(mol)
     result = Chem.Mol(mol)
     result.UpdatePropertyCache(strict=False)
     result = Chem.AddHs(result)
     if mol.GetNumConformers():
         locate_hydrogens(graph, mol)
-        set_coordinates(result, graph[4], mol.GetConformer().Is3D())
+        set_coordinates(result, graph[4] if is_compiled else np.array(graph.coords), mol.GetConformer().Is3D())
     return result
 
 
-def locate_hydrogens(graph: tuple, mol: Chem.Mol) -> None:
-    """Set the coordinates of a compiled graph from its molecule, around which added hydrogens are placed."""
-    points = get_positions(mol)
-    graph[4][: len(points)] = points
-    if len(points) == 1 or points.any():
-        engine.locate_hydrogens(graph, len(points), mol.GetConformer().Is3D(), pack_random())
-
+def locate_hydrogens(graph: Graph | tuple, mol: Chem.Mol) -> None:
+    """Set the coordinates of a graph, compiled or not, from its molecule, around which added hydrogens are placed."""
+    points, is_compiled = get_positions(mol), isinstance(graph, tuple)
+    if is_compiled:
+        graph[4][: len(points)] = points
+    else:
+        graph.coords[: len(points)] = map(tuple, points.tolist())
+    if len(points) != 1 and not points.any():
+        return
+    is_3d = mol.GetConformer().Is3D()
+    if is_compiled:
+        engine.locate_hydrogens(graph, len(points), is_3d, pack_random())
+    else:
+        orient_hydrogens(graph, sorted({graph.neighbors(atom)[0] for atom in range(len(points), len(graph))}), is_3d)
 
 def orient_hydrogens(graph: Graph, atoms: list[int], is_3d: bool) -> None:
     """Place all the hydrogens of some atoms of a molecule, as `engine.locate_hydrogens` does on compiled graphs.

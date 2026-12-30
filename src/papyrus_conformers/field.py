@@ -593,11 +593,10 @@ def new_terms(graph, factor):
 
 
 @compiled
-def add_radii(graph, active, flags):
-    """Get the sums of the radii of the pairs of atoms, 0 for those left out."""
-    count, atoms = len(active), graph[0][0]
-    width = (count + 3) // 4 * 4
-    sums, radii = np.zeros(count * width), np.empty(atoms)
+def add_radii(graph, active, flags, sums, width):
+    """Set the sums of the radii of the pairs of atoms, except for those left out."""
+    count = len(active)
+    radii = np.empty(count)
     for i in range(count):
         radii[i] = nonbonded_radius(graph, active[i])
     for i in range(count):
@@ -607,14 +606,15 @@ def add_radii(graph, active, flags):
                 continue
             total = radii[i] + radii[j]
             sums[i * width + j] = total * 0.75 if flag & 4 else total
-    return sums
 
 
 @compiled
 def make_field(graph, active, flags, terms):
     """Get the terms as used by the kernels."""
     pairs, lengths, angles, references, torsions, constants, counts = terms
-    order = place_active(active, graph[0][0], (len(active) + 3) // 4 * 4)
+    width = (len(active) + 3) // 4 * 4
+    order, sums = place_active(active, graph[0][0], width), np.zeros(len(active) * width)
+    add_radii(graph, active, flags, sums, width)
     first = np.empty(2 * counts[0], np.int64)
     second = np.empty(2 * counts[0])
     for t in range(counts[0]):
@@ -622,8 +622,7 @@ def make_field(graph, active, flags, terms):
             first[2 * t + i], second[2 * t + i] = order[pairs[t, i]], lengths[t, i]
     return (
         first, second, list_atoms(angles, counts[1], order), list_terms(references, counts[1]),
-        list_atoms(torsions, counts[2], order), list_terms(constants, counts[2]), counts,
-        add_radii(graph, active, flags),
+        list_atoms(torsions, counts[2], order), list_terms(constants, counts[2]), counts, sums,
     )
 
 

@@ -4,6 +4,7 @@
 
 import ctypes
 import math
+from collections.abc import Callable
 from decimal import Decimal, localcontext
 from importlib.metadata import PackageNotFoundError, files
 
@@ -100,10 +101,6 @@ def rounded_arccosine(x):
     return y + (h + (f + g + e + cl - sl * r + c * dc - s * ds)) / math.sin(y)
 
 
-_sine_callback = numba.cfunc(SIGNATURE, cache=True)(rounded_sine.py_func)
-_arccosine_callback = numba.cfunc(SIGNATURE, cache=True)(rounded_arccosine.py_func)
-
-
 def load_intel() -> ctypes.CDLL | None:
     """Load the maths library of Intel, None if it is not installed."""
     try:
@@ -128,15 +125,30 @@ def cos_sin(angle: float) -> tuple[float, float]:
     return cosine.value, sine.value
 
 
-def _register(name: str, function: str, callback) -> numba.types.ExternalFunction:
+INTEL_FUNCTIONS = {"sine": "sin", "arccosine": "acos"}
+_callbacks = {}
+
+
+def get_intel(name: str) -> Callable[[float], float] | None:
+    """Get a function of the library of Intel, None if it is not installed."""
+    if INTEL is None:
+        return None
+    return ctypes.CFUNCTYPE(ctypes.c_double, ctypes.c_double)((INTEL_FUNCTIONS[name], INTEL))
+
+
+def _register(symbol: str, name: str, rounded) -> numba.types.ExternalFunction:
     """Give a fixed name to a function, so that compiled code can be cached whichever library is used."""
-    address = callback.address if INTEL is None else ctypes.cast(getattr(INTEL, function), ctypes.c_void_p).value
-    llvmlite.binding.add_symbol(name, address)
-    return numba.types.ExternalFunction(name, SIGNATURE)
+    if INTEL is None:
+        _callbacks[symbol] = numba.cfunc(SIGNATURE, cache=True)(rounded.py_func)
+        address = _callbacks[symbol].address
+    else:
+        address = ctypes.cast(getattr(INTEL, INTEL_FUNCTIONS[name]), ctypes.c_void_p).value
+    llvmlite.binding.add_symbol(symbol, address)
+    return numba.types.ExternalFunction(symbol, SIGNATURE)
 
 
-_sine = _register("papyrus_conformers_sine", "sin", _sine_callback)
-_arccosine = _register("papyrus_conformers_arccosine", "acos", _arccosine_callback)
+_sine = _register("papyrus_conformers_sine", "sine", rounded_sine)
+_arccosine = _register("papyrus_conformers_arccosine", "arccosine", rounded_arccosine)
 
 
 @numba.njit(cache=True)

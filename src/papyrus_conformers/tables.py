@@ -45,8 +45,8 @@ def get_jitter(atoms: int) -> np.ndarray:
 
 
 @cache
-def get_memory() -> tuple[np.ndarray, np.ndarray]:
-    """Get the memory of minimized fragments, see `engine.remember`."""
+def get_memory(is_fast: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Get the memory of the fragments minimized in one of the modes, see `engine.remember`."""
     slots = np.zeros(FRAGMENTS + 1, np.int64)
     slots[-1] = 1
     return slots, np.zeros(WORDS, np.int64)

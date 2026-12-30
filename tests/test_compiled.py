@@ -130,7 +130,7 @@ def test_full_memory(monkeypatch):
     slots, words = np.zeros(9, np.int64), np.zeros(3000, np.int64)
     slots[-1] = 1
     expected = [positions(generate_3d(Chem.MolFromSmiles(smiles))) for smiles in SMILES]
-    monkeypatch.setattr(generator, "get_memory", lambda: (slots, words))
+    monkeypatch.setattr(generator, "get_memory", lambda is_fast: (slots, words))
     for _ in range(2):
         for smiles, coords in zip(SMILES, expected, strict=True):
             assert np.array_equal(positions(generate_3d(Chem.MolFromSmiles(smiles))), coords)

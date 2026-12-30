@@ -7,6 +7,7 @@ from itertools import combinations
 import numpy as np
 
 from papyrus_conformers import kernels
+from papyrus_conformers.compilation import run_kernel
 from papyrus_conformers.elements import covalent_radius, vdw_radius
 from papyrus_conformers.geometry import valence_vectors
 from papyrus_conformers.graph import NO_STEREO, SP, SP2, SP3, Graph
@@ -160,7 +161,7 @@ class ForceField:
     def nonbonded_energy(self) -> float:
         """Compute the energy between non-bonded atoms."""
         x = np.array(self.graph.coords, dtype=np.float64)
-        return kernels.nonbonded_energy(x, self.active, self.radii, self.flags, np.zeros_like(x))
+        return run_kernel("nonbonded_energy", x, self.active, self.radii, self.flags, np.zeros_like(x))
 
     def minimize(self, max_iterations: int, jitter: bool = True) -> int:
         """Minimize the energy and get the number of iterations.
@@ -175,8 +176,9 @@ class ForceField:
             for atom in self.active.tolist():
                 for axis in range(3):
                     x[atom, axis] += random.uniform(-0.0005, 0.0005)
-        iterations = kernels.descend(
-            x, self.active, self.bonds, self.angles, self.torsions, self.radii, self.flags, max_iterations, TOLERANCE,
+        iterations = run_kernel(
+            "descend", x, self.active, self.bonds, self.angles, self.torsions, self.radii, self.flags, max_iterations,
+            TOLERANCE,
         )
         # Hydrogens left out at first are not updated
         for atom in self.updated.tolist():

@@ -6,6 +6,7 @@ import math
 
 import numpy as np
 
+from papyrus_conformers import quick
 from papyrus_conformers.elements import TEMPLATE
 from papyrus_conformers.field import (
     add_radii,
@@ -160,18 +161,21 @@ def start_field(graph):
 
 
 @compiled
-def minimize_all(graph, skipped, flags, terms, iterations, jitter):
+def minimize_all(graph, skipped, flags, terms, iterations, jitter, is_fast):
     """Minimize the energy of a molecule."""
     active, x = list_active(skipped), graph[4]
-    shake(x, active, jitter)
-    count = descend(x, active, make_field(graph, active, flags, terms), iterations, TOLERANCE)
+    if is_fast:
+        count = quick.settle(x, active, quick.make_field(graph, active, flags, terms), iterations, jitter)
+    else:
+        shake(x, active, jitter)
+        count = descend(x, active, make_field(graph, active, flags, terms), iterations, TOLERANCE)
     if len(active) < graph[0][0]:
         update_carbon_hydrogens(graph)
     return count
 
 
 @compiled
-def minimize_part(part, jitter, memory):
+def minimize_part(part, jitter, memory, is_fast):
     """Minimize a part of the molecule, whose hydrogens are counted as if it were a whole one."""
     size, atoms, _, _, x = part
     for atom in range(size[0]):
@@ -180,7 +184,7 @@ def minimize_part(part, jitter, memory):
     slot = recall(memory, key, x)
     if slot < 0:
         skipped, flags, terms = start_field(part)
-        minimize_all(part, skipped, flags, terms, ITERATIONS, jitter)
+        minimize_all(part, skipped, flags, terms, ITERATIONS, jitter, is_fast)
         remember(memory, key, x, -1 - slot)
 
 
@@ -292,7 +296,7 @@ def copy_bond(graph, part, first, second):
 
 
 @compiled
-def build_ring(graph, ring, ring_sizes, polygons, jitter, memory):
+def build_ring(graph, ring, ring_sizes, polygons, jitter, memory, is_fast):
     """Build a ring from a regular polygon."""
     size, atoms, _, bonds, _ = graph
     # 1 for members, 2 once seen
@@ -324,7 +328,7 @@ def build_ring(graph, ring, ring_sizes, polygons, jitter, memory):
         if bond >= 0:
             sizes[part[0][1] - 1] = ring_sizes[bond]
     check_bond_stereo(part, graph, sizes)
-    minimize_part(part, jitter, memory)
+    minimize_part(part, jitter, memory, is_fast)
     return part
 
 
@@ -392,7 +396,7 @@ def add_templates(graph, part, ring_bonds, skip_ring_bonds, only, allowed, bulk,
 
 
 @compiled
-def check_fragment(graph, part, ring_bonds, skip_ring_bonds, bulk, state, jitter, memory):
+def check_fragment(graph, part, ring_bonds, skip_ring_bonds, bulk, state, jitter, memory, is_fast):
     """Add placeholders for the missing neighbors of a part of the molecule and minimize it."""
     add_templates(graph, part, ring_bonds, skip_ring_bonds, -1, np.zeros(0, np.bool_), bulk, state)
     atoms = part[1]
@@ -400,7 +404,7 @@ def check_fragment(graph, part, ring_bonds, skip_ring_bonds, bulk, state, jitter
     for atom in range(part[0][0]):
         if is_template[atom]:
             atoms[atom, NUMBER] = graph[1][atoms[atom, ORIGIN], NUMBER]
-    minimize_part(part, jitter, memory)
+    minimize_part(part, jitter, memory, is_fast)
     for atom in range(part[0][0]):
         if is_template[atom]:
             atoms[atom, NUMBER] = TEMPLATE
@@ -623,7 +627,7 @@ def offset(x, y):
 
 
 @compiled
-def build(graph, polygons, jitter, state, memory):
+def build(graph, polygons, jitter, state, memory, is_fast):
     """Set the coordinates of a molecule without hydrogens.
 
     Gets the size of a ring whose polygon is missing, in which case nothing is done, or 0.
@@ -664,9 +668,9 @@ def build(graph, polygons, jitter, state, memory):
                 while not rings[i, bond]:
                     bond += 1
                 if assembly[bond] == group:
-                    parts.append(build_ring(graph, rings[i], ring_sizes, polygons, jitter, memory))
+                    parts.append(build_ring(graph, rings[i], ring_sizes, polygons, jitter, memory, is_fast))
             component = fuse_all(graph, parts, -1, ring_bonds, bulk, state)
-            check_fragment(graph, component, ring_bonds, True, bulk, state, jitter, memory)
+            check_fragment(graph, component, ring_bonds, True, bulk, state, jitter, memory, is_fast)
             components.append(component)
         biggest = find_biggest(components) if len(components) else -1
         chain = 0
@@ -678,7 +682,7 @@ def build(graph, polygons, jitter, state, memory):
                 continue
             parts = [build_chain(graph, chains[starts[i]:starts[i + 1]]) for i in range(first, chain)]
             component = fuse_all(graph, parts, -1, ring_bonds, bulk, state)
-            check_fragment(graph, component, ring_bonds, False, bulk, state, jitter, memory)
+            check_fragment(graph, component, ring_bonds, False, bulk, state, jitter, memory, is_fast)
             components.append(component)
         whole = fuse_all(graph, components, biggest, ring_bonds, bulk, state)
         number = whole[0][0]
@@ -836,11 +840,12 @@ def has_bumps(graph, active, flags):
     """Tell if atoms are too close."""
     count = len(active)
     width = (count + 3) // 4 * 4
-    columns = np.zeros(3 * width)
+    columns, sums = np.zeros(3 * width), np.zeros(count * width)
     for i in range(count):
         for axis in range(3):
             columns[axis * width + i] = graph[4][active[i], axis]
-    return nonbonded_energy(columns, np.zeros(3 * width), count, width, add_radii(graph, active, flags)) > BUMP_ENERGY
+    add_radii(graph, active, flags, sums, width)
+    return nonbonded_energy(columns, np.zeros(3 * width), count, width, sums) > BUMP_ENERGY
 
 
 @leaf
@@ -907,7 +912,7 @@ def invert_center(graph, atom):
 
 
 @compiled
-def minimize_around(graph, atom, iterations, jitter):
+def minimize_around(graph, atom, iterations, jitter, is_fast):
     """Minimize the energy of the surroundings of an atom."""
     size, atoms, _, _, x = graph
     count = size[0]
@@ -932,8 +937,11 @@ def minimize_around(graph, atom, iterations, jitter):
         skipped[i] = not is_near and (skipped[i] or depth[i] > LOCAL_RADIUS)
     add_terms(graph, skipped, flags, terms)
     active, moved = list_active(skipped), x[:count].copy()
-    shake(moved, active, jitter)
-    descend(moved, active, make_field(graph, active, flags, terms), iterations, TOLERANCE)
+    if is_fast:
+        quick.settle(moved, active, quick.make_field(graph, active, flags, terms), iterations, jitter)
+    else:
+        shake(moved, active, jitter)
+        descend(moved, active, make_field(graph, active, flags, terms), iterations, TOLERANCE)
     # Hydrogens left out at first are not updated
     for i in updated:
         x[i] = moved[i]
@@ -942,14 +950,14 @@ def minimize_around(graph, atom, iterations, jitter):
 
 
 @compiled
-def finish(graph, ring_sizes, jitter, state):
+def finish(graph, ring_sizes, jitter, state, is_fast):
     """Place the hydrogens of a molecule and clean it up."""
     place_hydrogens(graph, ring_sizes, state)
     skipped, flags, terms = start_field(graph)
     iterations = ITERATIONS
     if has_bumps(graph, list_active(skipped), flags):
         iterations = BUMP_ITERATIONS
-        minimize_all(graph, skipped, flags, terms, BUMP_ITERATIONS, jitter)
+        minimize_all(graph, skipped, flags, terms, BUMP_ITERATIONS, jitter, is_fast)
     check_bond_stereo(graph, graph, ring_sizes)
     wrong, count = np.empty(graph[0][0], np.int64), 0
     for atom in range(graph[0][0]):
@@ -960,30 +968,30 @@ def finish(graph, ring_sizes, jitter, state):
             count += 1
     for i in range(count):
         if is_wrong(graph, wrong[i]):
-            minimize_around(graph, wrong[i], iterations, jitter)
+            minimize_around(graph, wrong[i], iterations, jitter, is_fast)
     if count:
         check_bond_stereo(graph, graph, ring_sizes)
 
 
 @compiled
-def generate(graph, polygons, jitter, state, memory):
+def generate(graph, polygons, jitter, state, memory, is_fast):
     """Set the coordinates of a graph with explicit hydrogens, see `build` for the value it gets."""
     heavy = remove_hydrogens(graph, graph[2].shape[1])
-    missing = build(heavy, polygons, jitter, state, memory)
+    missing = build(heavy, polygons, jitter, state, memory, is_fast)
     if missing:
         return missing
     _, _, _, _, _, rings, _, total = perceive(graph)
     for atom in range(heavy[0][0]):
         graph[4][heavy[1][atom, ORIGIN]] = heavy[4][atom]
-    finish(graph, smallest_ring_sizes(rings, total), jitter, state)
+    finish(graph, smallest_ring_sizes(rings, total), jitter, state, is_fast)
     return 0
 
 
 @compiled
-def relax(graph, iterations, jitter):
+def relax(graph, iterations, jitter, is_fast):
     """Minimize the energy of a graph with coordinates and get the number of iterations."""
     skipped, flags, terms = start_field(graph)
-    return minimize_all(graph, skipped, flags, terms, iterations, jitter)
+    return minimize_all(graph, skipped, flags, terms, iterations, jitter, is_fast)
 
 
 @compiled
