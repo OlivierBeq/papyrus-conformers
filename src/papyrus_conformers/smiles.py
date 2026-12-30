@@ -6,7 +6,6 @@ import re
 import time
 
 import numpy as np
-from numba import types
 from rdkit import Chem
 
 from papyrus_conformers import compilation
@@ -22,7 +21,6 @@ SANITIZE = FLAGS.SANITIZE_ALL ^ FLAGS.SANITIZE_SETAROMATICITY ^ FLAGS.SANITIZE_C
 PARAMETERS = Chem.SmilesParserParams()
 PARAMETERS.sanitize = PARAMETERS.removeHs = PARAMETERS.parseName = PARAMETERS.allowCXSMILES = False
 NO_PROPERTIES = int(Chem.PropertyPickleOptions.NoProps)
-SIGNATURE = (types.Array(types.uint8, 1, "C", readonly=True),) * 2
 # Time to compile the reordering of bonds, in seconds, and time spent without
 COMPILE_TIME = 3.0
 _spent = [0.0]
@@ -42,7 +40,7 @@ def read_smiles(smiles: str) -> Chem.Mol:
     parsed = Chem.MolFromSmiles(smiles, PARAMETERS)
     if parsed is None:
         raise ConformerGenerationError(f"Could not read the SMILES: {smiles}")
-    if _spent[0] >= COMPILE_TIME or compilation._is_ready(reorder_bonds, SIGNATURE):
+    if _spent[0] >= COMPILE_TIME or compilation._is_ready(*compilation.ENTRIES["reorder"]):
         mol = _reorder(smiles, parsed)
         if mol is not None:
             return mol

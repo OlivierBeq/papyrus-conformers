@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from rdkit import Chem
@@ -13,6 +15,7 @@ from papyrus_conformers import (
     generator,
     kernels,
     minimize,
+    precompile,
 )
 from papyrus_conformers.conversion import convert, get_coordinates
 from papyrus_conformers.forcefield import ForceField
@@ -142,6 +145,14 @@ def test_infinite_input(monkeypatch, value, fast, is_compiled):
         for function in (add_hydrogens, lambda mol: generate_3d(mol, use_hs=True)):
             with pytest.raises(ConformerGenerationError, match="finite"):
                 function(mol)
+
+
+def test_precompile(monkeypatch):
+    calls = []
+    entry = SimpleNamespace(compile=calls.append), ("signature",)
+    monkeypatch.setattr(compilation, "ENTRIES", {"first": entry, "second": entry})
+    precompile()
+    assert calls == [("signature",)] * 2
 
 
 def test_stamp_of_cache(tmp_path):

@@ -57,6 +57,7 @@ The input is left untouched: you get a copy with the same atoms in the same orde
 | Clean up an existing 3D structure | [`minimize(mol_3d)`](#minimization) |
 | Only add hydrogens to a structure | [`add_hydrogens(mol)`](#hydrogens) |
 | Keep the bonds of a SMILES as written | [`read_smiles(smiles)`](#smiles) |
+| Compile everything beforehand | [`precompile()`](#precompile) |
 
 ### Hydrogens
 
@@ -172,7 +173,7 @@ These times are reached once the calculation is compiled. This takes about a min
 - **Coordinates are the same** whatever is compiled.
 - **Compiled code is kept**: once it is there, even a single molecule benefits from it.
 - **`read_smiles`** is compiled on its own, in 3 s, after about 10,000 SMILES. Until then, it takes 0.3 ms.
-- **Loops never trigger the long compilation**, however many molecules are given one by one.
+- **Loops never trigger the long compilation**, however many molecules are given one by one, nor do smaller batches. Call [`precompile()`](#precompile) once to compile everything.
 - **Memory**: fragments are kept to be used again in other molecules, in up to about 32 MB for each mode.
 
 ## 🚧 Limitations
@@ -257,6 +258,14 @@ read_smiles(smiles)
 **Returns** a molecule with the bonds in the order of the SMILES, its Kekulé structure, and the configurations of all double bonds with `/` and `\`, even those with identical substituents. Its aromaticity is not perceived: call `Chem.SanitizeMol` on the result for that.
 
 **Raises** `ConformerGenerationError` if the SMILES is not valid.
+
+### `precompile`
+
+```python
+precompile()
+```
+
+Compiles everything, which takes one to two minutes the first time. All functions are then at their fastest for any number of molecules, in later sessions too, until the package, RDKit, Numba or the processor changes.
 
 ### `ConformerGenerationError`
 

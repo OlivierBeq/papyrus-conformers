@@ -13,7 +13,7 @@ from numba import typeof, types
 from numba.core.registry import cpu_target
 from rdkit import Chem
 
-from papyrus_conformers import emulation, engine, kernels, quick, reader, trigonometry
+from papyrus_conformers import emulation, engine, kernels, quick, reader, reorder, trigonometry
 
 LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +37,7 @@ ENTRIES = {
     "generate": (engine.generate, (GRAPH, _array(types.float64, 3), FLOATS, INTEGERS, MEMORY, types.boolean)),
     "locate": (engine.locate_hydrogens, (GRAPH, types.int64, types.boolean, INTEGERS)),
     "relax": (engine.relax, (GRAPH, types.int64, FLOATS, types.boolean)),
+    "reorder": (reorder.reorder_bonds, (_array(types.uint8, 1, readonly=True),) * 2),
 }
 
 # Time spent in each kernel without compiling it, or expected to be
@@ -54,6 +55,12 @@ def _is_cached(function: Callable, signature: tuple) -> bool:
 
 def _is_ready(function: Callable, signature: tuple) -> bool:
     return bool(function.overloads) or _is_cached(function, signature)
+
+
+def precompile() -> None:
+    """Compile everything, in one to two minutes the first time, for any number of molecules to be processed fast."""
+    for function, signature in ENTRIES.values():
+        function.compile(signature)
 
 
 def process(mol: Chem.Mol | Iterable[Chem.Mol | None], names: Iterable[str], function: Callable) -> Chem.Mol | list:
