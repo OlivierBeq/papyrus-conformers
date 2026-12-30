@@ -14,21 +14,16 @@ INDEX = ir.IntType(32)
 class Vector(types.Type):
     """Numba type of vectors, made of 4 numbers in double precision or 8 in single precision."""
 
-    def __init__(self, scalar: types.Float, width: int, flags: tuple[str, ...] = ()) -> None:
-        """Name the type.
-
-        :param scalar: type of the numbers
-        :param width: how many there are
-        :param flags: changes of the operations allowed to LLVM, which may alter their results
-        """
+    def __init__(self, scalar: types.Float, width: int) -> None:
+        """Name the type."""
         super().__init__(name=f"Vector({scalar}, {width})")
-        self.scalar, self.width, self.flags = scalar, width, flags
+        self.scalar, self.width = scalar, width
         self.number = ir.DoubleType() if scalar == types.float64 else ir.FloatType()
         self.value = ir.VectorType(self.number, width)
 
 
 vector = Vector(types.float64, 4)
-wide = Vector(types.float32, 8, ("contract",))
+wide = Vector(types.float32, 8)
 VECTORS = {vector.scalar: vector, wide.scalar: wide}
 
 
@@ -47,7 +42,7 @@ def _register(function, instruction: str) -> None:
     @intrinsic
     def apply(typingctx, a, b):
         def codegen(context, builder, sig, args):
-            return getattr(builder, instruction)(*args, flags=a.flags)
+            return getattr(builder, instruction)(*args)
 
         return a(a, a), codegen
 
@@ -105,6 +100,19 @@ def pack(typingctx, a, b, c, d):
         return value
 
     return vector(*[types.float64] * 4), codegen
+
+
+@intrinsic
+def pack_wide(typingctx, a, b, c, d, e, f, g, h):
+    """Make a vector of 8 numbers, rounded to single precision."""
+
+    def codegen(context, builder, sig, args):
+        value = ir.Constant(wide.value, ir.Undefined)
+        for i, x in enumerate(args):
+            value = builder.insert_element(value, builder.fptrunc(x, ir.FloatType()), ir.Constant(INDEX, i))
+        return value
+
+    return wide(*[types.float64] * 8), codegen
 
 
 def _repeat(kind: Vector):

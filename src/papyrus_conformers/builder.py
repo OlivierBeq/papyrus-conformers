@@ -21,22 +21,22 @@ from papyrus_conformers.geometry import (
 from papyrus_conformers.graph import EITHER, FIRST, NO_STEREO, SECOND, SP, Graph, estimate_implicit_hydrogens
 from papyrus_conformers.perception import Perception, smallest_ring_sizes
 from papyrus_conformers.rng import SubtractiveRandom
+from papyrus_conformers.tables import RING_LENGTH, RING_TURN
 from papyrus_conformers.trigonometry import cos_sin
-
-RING_LENGTH = 1.5
-RING_TURN = 6.28318
 
 
 class Builder:
     """Builds the coordinates of the heavy atoms of a molecule."""
 
-    def __init__(self, graph: Graph, random: SubtractiveRandom | None = None) -> None:
+    def __init__(self, graph: Graph, random: SubtractiveRandom | None = None, fast: bool = False) -> None:
         """Perceive the molecule.
 
         :param graph: molecule without hydrogens
         :param random: generator of the directions of the fifth and next neighbors of atoms
+        :param fast: should fragments be minimized in fewer steps
         """
         self.graph = graph
+        self.fast = fast
         self.random = random
         self.perception = Perception(graph)
         self.ring_bonds = self.perception.ring_bonds
@@ -94,7 +94,7 @@ class Builder:
                 self._copy_bond(ring, i, following)
                 sizes.append(self.ring_sizes[graph.bond_between(stored[i], stored[following])])
         check_bond_stereo(ring, graph, sizes)
-        _minimize(ring)
+        _minimize(ring, self.fast)
         return ring
 
     def _walk(self, members: set[int]) -> list[int]:
@@ -148,7 +148,7 @@ class Builder:
         templates = [atom for atom in range(len(part)) if part.number[atom] == TEMPLATE]
         for atom in templates:
             part.number[atom] = self.graph.number[part.origin[atom]]
-        _minimize(part)
+        _minimize(part, self.fast)
         for atom in templates:
             part.number[atom] = TEMPLATE
 
@@ -254,11 +254,11 @@ class Builder:
         part.coords = coords
 
 
-def _minimize(part: Graph) -> None:
+def _minimize(part: Graph, fast: bool) -> None:
     """Minimize a part of the molecule, whose hydrogens are counted as if it were a whole one."""
     for atom in range(len(part)):
         part.implicit[atom] = estimate_implicit_hydrogens(part, atom)
-    ForceField(part).minimize(1000)
+    ForceField(part).minimize(1000, fast=fast)
 
 
 def _common_atoms(out: Graph, part: Graph) -> list[tuple[int, int]]:

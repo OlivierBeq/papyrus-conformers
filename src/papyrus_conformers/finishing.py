@@ -16,17 +16,20 @@ PNICTOGENS = (15, 33, 83)
 CHALCOGENS = (16, 34, 52)
 
 
-def finish(graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None = None) -> None:
+def finish(
+    graph: Graph, ring_sizes: list[int], random: SubtractiveRandom | None = None, fast: bool = False,
+) -> None:
     """Place the hydrogens of a molecule and clean it up.
 
     :param graph: molecule, whose heavy atoms have been placed
     :param ring_sizes: size of the smallest ring of each bond, 0 if it is acyclic
     :param random: generator of the directions of the fifth and next neighbors of atoms
+    :param fast: should energies be minimized in fewer steps
     """
     place_hydrogens(graph, ring_sizes, random)
-    iterations = BUMP_ITERATIONS if relieve_bumps(graph) else ITERATIONS
+    iterations = BUMP_ITERATIONS if relieve_bumps(graph, fast) else ITERATIONS
     check_bond_stereo(graph, graph, ring_sizes)
-    if not check_atom_stereo(graph, iterations):
+    if not check_atom_stereo(graph, iterations, fast):
         check_bond_stereo(graph, graph, ring_sizes)
 
 
@@ -48,16 +51,16 @@ def place_hydrogens(graph: Graph, ring_sizes: list[int], random: SubtractiveRand
             graph.coords[hydrogen] = add(center, scale(direction, factor))
 
 
-def relieve_bumps(graph: Graph) -> bool:
+def relieve_bumps(graph: Graph, fast: bool = False) -> bool:
     """Minimize the energy of a molecule if atoms are too close and tell if there were any."""
     field = ForceField(graph)
     if field.nonbonded_energy() <= BUMP_ENERGY:
         return False
-    field.minimize(BUMP_ITERATIONS)
+    field.minimize(BUMP_ITERATIONS, fast=fast)
     return True
 
 
-def check_atom_stereo(graph: Graph, iterations: int) -> bool:
+def check_atom_stereo(graph: Graph, iterations: int, fast: bool = False) -> bool:
     """Invert the stereocenters whose configuration is wrong and tell if there were none."""
     wrong = []
     for atom in range(len(graph)):
@@ -67,7 +70,7 @@ def check_atom_stereo(graph: Graph, iterations: int) -> bool:
             wrong.append(atom)
     for atom in wrong:
         if _is_wrong(graph, atom):
-            minimize_around(graph, atom, iterations)
+            minimize_around(graph, atom, iterations, fast)
     return not wrong
 
 
@@ -118,7 +121,7 @@ def invert_center(graph: Graph, atom: int) -> None:
         coords[moved] = subtract(coords[atom], shift)
 
 
-def minimize_around(graph: Graph, atom: int, iterations: int) -> None:
+def minimize_around(graph: Graph, atom: int, iterations: int, fast: bool = False) -> None:
     """Minimize the energy of the surroundings of an atom."""
     seen, near, level, distance = {atom}, {atom}, [atom], 0
     while level:
@@ -128,4 +131,4 @@ def minimize_around(graph: Graph, atom: int, iterations: int) -> None:
             near.update(level)
     field = ForceField(graph)
     field.restrict(near, seen - near)
-    field.minimize(iterations)
+    field.minimize(iterations, fast=fast)

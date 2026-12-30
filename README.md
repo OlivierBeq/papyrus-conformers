@@ -106,7 +106,7 @@ mol_3d = generate_3d(mol, fast=True)
 mol_min = minimize(mol_3d, fast=True)
 ```
 
-Energies are minimized in about 10 times fewer steps. Structures have similar energies and the same configurations, but not the same coordinates as those of the default mode. `fast` only changes something once the calculation is [compiled](#-performance), which exact coordinates do not depend on.
+Energies are minimized in about 10 times fewer steps. Structures have similar energies and the same configurations, but not the same coordinates as those of the default mode.
 
 ### Many molecules
 
@@ -217,19 +217,19 @@ Average times for 1,000 drug-like molecules of 50 atoms, hydrogens included, on 
 
 | Function | Default | `fast=True` |
 |---|---|---|
-| `generate_3d` | 0.7 ms | 0.3 ms |
-| `minimize` | 0.9 ms | 0.16 ms |
+| `generate_3d` | 0.7 ms | 0.35 ms |
+| `minimize` | 0.9 ms | 0.18 ms |
 | `add_hydrogens` | 0.1 ms | |
 
 These are the times once the calculation is compiled, which takes about a minute, once per installation. It is only done when it saves time:
 
 | Molecules given at once | Compiled | Time per molecule |
 |---|---|---|
-| Less than 8 | Nothing | About 0.2 s |
-| 8 to 9,999 | Energy functions, in 2 seconds | 2 to 6 ms |
+| Less than 8, or 30 with `fast=True` | Nothing | About 0.2 s |
+| Up to 9,999 | Energy functions, in 2 seconds, or 6 with `fast=True` | 2 to 6 ms |
 | 10,000 or more | The whole calculation, in about a minute | See above |
 
-Whatever was compiled before, even by another process, is always used. Molecules given one by one never trigger the long compilation, however many they are. Without `fast`, coordinates are the same in all cases.
+Whatever was compiled before, even by another process, is always used. Molecules given one by one never trigger the long compilation, however many they are. Coordinates are the same in all cases, with and without `fast`.
 
 Minimized fragments are kept in memory, up to about 32 MB for each mode, and used again when they occur in other molecules.
 

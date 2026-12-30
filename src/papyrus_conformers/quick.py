@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 
-"""Compiled minimization of the fast mode, in single precision and with fewer steps than `field`."""
+"""Compiled minimization of the fast mode, in single precision and with fewer steps than `field`.
+
+It must also run without being compiled, with the same roundings, on the functions of `emulation`.
+"""
 
 import math
 
@@ -8,6 +11,7 @@ import numpy as np
 
 from papyrus_conformers.field import add_radii, cross_rows, place_active
 from papyrus_conformers.space import compiled, leaf
+from papyrus_conformers.trigonometry import arccosine
 from papyrus_conformers.vector import (
     add_up,
     fill_wide,
@@ -15,6 +19,7 @@ from papyrus_conformers.vector import (
     is_null,
     largest,
     load,
+    pack_wide,
     scatter,
     scatter_add,
     smallest,
@@ -38,19 +43,14 @@ STIFFNESS = 200.0
 
 @leaf
 def angle_of(cosine):
-    """Get angles from their cosines, and the ratio of the angle or its supplement to the sine."""
-    zero, one = fill_wide(0.0), fill_wide(1.0)
-    size = where_less(cosine, zero, zero - cosine, cosine)
-    # Abramowitz and Stegun, 4.4.46
-    value = fill_wide(-0.0012624911)
-    for term in (
-        0.0066700901, -0.0170881256, 0.0308918810, -0.0501743046, 0.0889789874, -0.2145988016, 1.5707963050,
-    ):
-        value = value * size + fill_wide(term)
-    root = square_root(one - size)
-    angle = root * value
-    return where_less(cosine, zero, fill_wide(math.pi) - angle, angle), root * square_root(one + size)
-
+    """Get angles from their cosines, and their sines."""
+    a, b, c, d, e, f, g, h = unpack(cosine)
+    angle = pack_wide(
+        arccosine(np.float64(a)), arccosine(np.float64(b)), arccosine(np.float64(c)), arccosine(np.float64(d)),
+        arccosine(np.float64(e)), arccosine(np.float64(f)), arccosine(np.float64(g)), arccosine(np.float64(h)),
+    )
+    one = fill_wide(1.0)
+    return angle, square_root((one - cosine) * (one + cosine))
 
 @leaf
 def bond_energy(x, forces, atoms, terms, count):
@@ -120,10 +120,12 @@ def torsion_energy(x, forces, atoms, terms, count):
         w, v, period = load(terms, 3 * t), load(terms, 3 * t + 8), load(terms, 3 * t + 16)
         e = where_less(period, limit, (two * c * c - one) * w, (c * c * four - three) * c * w) + v
         d = where_less(period, limit, four * c * w, (c * c * twelve - three) * w)
-        phi, s = angle_of(c)
-        bent = v * phi
-        e = where_less(period, half, bent * half * phi, e)
-        d = where_less(period, half, zero - bent / largest(s, tiny), d)
+        # Improper terms, few of the blocks having any
+        if not is_null(where_less(period, half, one, zero)):
+            phi, s = angle_of(c)
+            bent = v * phi
+            e = where_less(period, half, bent * half * phi, e)
+            d = where_less(period, half, zero - bent / largest(s, tiny), d)
         energy = energy + e
         du, dw = d * iu, d * iw
         px, py, pz = (wx - c * ux) * du, (wy - c * uy) * du, (wz - c * uz) * du
@@ -194,7 +196,7 @@ def total_energy(rows, row_forces, columns, forces, every, count, field):
         store(forces, i, fx)
         store(forces, width + i, fy)
         store(forces, 2 * width + i, fz)
-    return energy + nonbonded_energy(columns, forces, count, width, sums)
+    return np.float64(energy + nonbonded_energy(columns, forces, count, width, sums))
 
 
 @leaf
@@ -268,7 +270,7 @@ def longest(direction, width):
         x, y, z = load(direction, k), load(direction, width + k), load(direction, 2 * width + k)
         result = largest(result, x * x + y * y + z * z)
     a, b, c, d, e, f, g, h = unpack(result)
-    return math.sqrt(max(a, b, c, d, e, f, g, h))
+    return math.sqrt(np.float64(max(a, b, c, d, e, f, g, h)))
 
 
 @compiled
@@ -332,15 +334,14 @@ def settle(x, active, field, max_steps, jitter):
     calls, stored, scale, is_near = 1, 0, np.float32(FIRST_STEP), False
     while calls < max_steps:
         set_direction(direction, forces, steps, changes, inverses, weights, stored, scale, softness)
-        slope = dot(direction, 0, forces, 0, size)
+        slope = np.float64(dot(direction, 0, forces, 0, size))
         if not slope > 0.0:
             if stored == 0:
                 break
             stored, scale = 0, np.float32(FIRST_STEP)
             continue
         old[:], old_forces[:], previous = columns, forces, energy
-        length = longest(direction, width)
-        step = min(1.0, LONGEST_STEP / length)
+        step = min(1.0, LONGEST_STEP / np.float64(longest(direction, width)))
         is_lower = False
         for _ in range(8):
             columns[:] = old
@@ -362,10 +363,10 @@ def settle(x, active, field, max_steps, jitter):
         at = stored % STEPS
         steps[at * size:(at + 1) * size] = columns - old
         changes[at * size:(at + 1) * size] = old_forces - forces
-        product = dot(steps, at * size, changes, at * size, size)
-        norm = norm_of(changes, at * size, softness, size)
+        product = np.float64(dot(steps, at * size, changes, at * size, size))
+        norm = np.float64(norm_of(changes, at * size, softness, size))
         if product > 1e-6 * norm:
-            inverses[at], scale = 1.0 / product, product / norm
+            inverses[at], scale = 1.0 / product, np.float32(product / norm)
             stored += 1
         if previous - energy < TOLERANCE:
             if is_near:

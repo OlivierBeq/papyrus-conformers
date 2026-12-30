@@ -29,7 +29,7 @@ SMILES = [
 @pytest.fixture
 def not_compiled(monkeypatch):
     monkeypatch.setattr(compilation, "_is_ready", lambda function, signature: False)
-    monkeypatch.setattr(compilation, "_interpreted_time", 0.0)
+    monkeypatch.setattr(compilation, "_spent", dict.fromkeys(compilation.KERNELS, 0.0))
 
 
 def positions(mol):
@@ -63,15 +63,20 @@ def test_fast_overlap():
     assert energy(minimize(mol, fast=True)) < 20.0
 
 
-def test_not_compiled(not_compiled, monkeypatch):
-    mol = Chem.MolFromSmiles("CN1CCC1C=O")
-    result = generate_3d(mol, add_hs=True, use_hs=True)
-    results = result, minimize(result, 20), add_hydrogens(generate_3d(mol))
-    assert 0.0 < compilation._interpreted_time < compilation.KERNEL_TIME
+@pytest.mark.parametrize("is_interpreted", [False, True])
+@pytest.mark.parametrize("fast", [False, True])
+@pytest.mark.parametrize("smiles", ["CN1CCC1C=O", "C[C@H](F)C#N", "C1=CC2CC1C2"])
+def test_not_compiled(not_compiled, monkeypatch, smiles, fast, is_interpreted):
+    def run():
+        result = generate_3d(mol, add_hs=True, use_hs=True, fast=fast)
+        return result, minimize(result, 20, fast=fast), add_hydrogens(generate_3d(mol, fast=fast))
+
+    mol = Chem.MolFromSmiles(smiles)
+    monkeypatch.setattr(compilation, "_spent", dict.fromkeys(compilation.KERNELS, -1e9 if is_interpreted else 1e9))
+    results = run()
+    assert (compilation._spent["settle" if fast else "descend"] not in (-1e9, 1e9)) == is_interpreted
     monkeypatch.undo()
-    result = generate_3d(mol, add_hs=True, use_hs=True)
-    expected = result, minimize(result, 20), add_hydrogens(generate_3d(mol))
-    for first, second in zip(results, expected, strict=True):
+    for first, second in zip(results, run(), strict=True):
         assert np.array_equal(positions(first), positions(second))
 
 
@@ -91,8 +96,10 @@ def test_batch(not_compiled, monkeypatch, size, is_compiled):
 
 
 def test_small_batch(not_compiled):
-    generate_3d([Chem.MolFromSmiles("C")] * compilation.SMALL_BATCH)
-    assert compilation._interpreted_time == compilation.KERNEL_TIME
+    generate_3d([Chem.MolFromSmiles("C")] * 8)
+    spent = compilation._spent
+    assert spent["descend"] == spent["settle"] >= compilation.KERNELS["descend"][1]
+    assert spent["settle"] < compilation.KERNELS["settle"][1]
 
 
 def test_failures():
@@ -105,7 +112,7 @@ def test_failures():
 
 
 def test_division_by_zero(not_compiled, monkeypatch):
-    monkeypatch.setattr(generator, "build_coordinates", lambda graph, random: 1 / 0)
+    monkeypatch.setattr(generator, "build_coordinates", lambda *_: 1 / 0)
     with pytest.raises(ConformerGenerationError, match="finite"):
         generate_3d(Chem.MolFromSmiles("CC"))
 

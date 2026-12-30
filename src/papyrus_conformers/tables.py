@@ -7,12 +7,13 @@ from functools import cache
 
 import numpy as np
 
-from papyrus_conformers.builder import RING_LENGTH, RING_TURN
-from papyrus_conformers.forcefield import JITTER_SEED
 from papyrus_conformers.rng import SubtractiveRandom
 from papyrus_conformers.trigonometry import cos_sin
 
+RING_LENGTH = 1.5
+RING_TURN = 6.28318
 LARGEST_RING = 30
+JITTER_SEED = 13579
 # Number of 8-byte words to store minimized fragments in, and of fragments
 WORDS = 1 << 22
 FRAGMENTS = 1 << 16

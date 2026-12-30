@@ -13,8 +13,8 @@ from papyrus_conformers.geometry import valence_vectors
 from papyrus_conformers.graph import NO_STEREO, SP, SP2, SP3, Graph
 from papyrus_conformers.perception import find_ring_bonds
 from papyrus_conformers.rng import SubtractiveRandom
+from papyrus_conformers.tables import JITTER_SEED, get_jitter
 
-JITTER_SEED = 13579
 TOLERANCE = 1e-4
 CARBON_HYDROGEN_LENGTH = 1.07
 
@@ -163,29 +163,61 @@ class ForceField:
         x = np.array(self.graph.coords, dtype=np.float64)
         return run_kernel("nonbonded_energy", x, self.active, self.radii, self.flags, np.zeros_like(x))
 
-    def minimize(self, max_iterations: int, jitter: bool = True) -> int:
+    def _fast_field(self) -> tuple:
+        """Get the same terms as `quick.make_field`."""
+        count, active = len(self.active), self.active
+        width = (count + 7) // 8 * 8
+        order = np.full(len(self.graph), -1)
+        order[active] = 4 * np.arange(count)
+        order[order < 0] = 4 * (width + np.arange(len(order) - count))
+        radii, flags = self.radii[active], self.flags[np.ix_(active, active)]
+        totals = radii[:, None] + radii
+        totals = np.where(flags & 4, totals * 0.75, totals)
+        sums = np.zeros((count, width), dtype=np.float32)
+        sums[:, :count] = np.triu(np.where(flags & 0xFB, 0.0, totals), 1)
+        (torsions, periods, constants), field = self.torsions, []
+        parameters = np.where(periods < 0, -constants, constants), constants, np.abs(periods)
+        for atoms, *terms in (self.bonds, self.angles, (torsions, *parameters)):
+            blocks = np.minimum(np.arange((len(atoms) + 7) // 8 * 8), len(atoms) - 1)
+            field += [order[atoms[blocks]].flatten(), _by_blocks(terms)]
+        counts = np.array([len(self.bonds[0]), len(self.angles[0]), len(torsions)])
+        return *field, counts, sums.flatten()
+
+    def minimize(self, max_iterations: int, jitter: bool = True, fast: bool = False) -> int:
         """Minimize the energy and get the number of iterations.
 
         :param max_iterations: maximum number of steps
-        :param jitter: should atoms be slightly moved first to break the symmetry
+        :param jitter: should atoms be slightly moved first to break the symmetry, always the case in fast mode
+        :param fast: should fewer steps be used, see `quick`
         """
         graph = self.graph
         x = np.array(graph.coords, dtype=np.float64).reshape(-1, 3)
-        if jitter:
+        if jitter and not fast:
             random = SubtractiveRandom(JITTER_SEED)
             for atom in self.active.tolist():
                 for axis in range(3):
                     x[atom, axis] += random.uniform(-0.0005, 0.0005)
-        iterations = run_kernel(
-            "descend", x, self.active, self.bonds, self.angles, self.torsions, self.radii, self.flags, max_iterations,
-            TOLERANCE,
-        )
+        if fast:
+            iterations = run_kernel("settle", x, self.active, self._fast_field(), max_iterations, get_jitter(len(x)))
+        else:
+            iterations = run_kernel(
+                "descend", x, self.active, self.bonds, self.angles, self.torsions, self.radii, self.flags,
+                max_iterations, TOLERANCE,
+            )
         # Hydrogens left out at first are not updated
         for atom in self.updated.tolist():
             graph.coords[atom] = tuple(x[atom].tolist())
         if len(self.updated) < len(graph):
             update_carbon_hydrogens(graph)
         return iterations
+
+
+def _by_blocks(terms: tuple[np.ndarray, ...]) -> np.ndarray:
+    """Get the parameters of terms by blocks of 8, null for those added."""
+    count = len(terms[0])
+    result = np.zeros(((count + 7) // 8 * 8, len(terms)), dtype=np.float32)
+    result[:count] = np.column_stack(terms)
+    return result.reshape(-1, 8, len(terms)).transpose(0, 2, 1).flatten()
 
 
 def _terms(atoms: list, size: int, first: list, second: list) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

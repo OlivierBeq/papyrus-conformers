@@ -12,14 +12,14 @@ from numba import typeof, types
 from numba.core.registry import cpu_target
 from rdkit import Chem
 
-from papyrus_conformers import engine, kernels, reader, trigonometry
+from papyrus_conformers import emulation, engine, kernels, quick, reader, trigonometry
 
-# Number of molecules from which compiling the whole calculation, or only the kernels, is worth it
+# Number of molecules from which compiling the whole calculation is worth it
 BATCH = 10_000
-SMALL_BATCH = 8
-# Time in seconds to compile the kernels
-KERNEL_TIME = 1.5
-
+# Functions that can be compiled on their own, and the time it takes in seconds
+KERNELS = {"descend": (kernels, 1.5), "nonbonded_energy": (kernels, 0.5), "settle": (quick, 6.0)}
+# Time spent in kernels by molecule, in seconds, when they are not compiled
+INTERPRETED_TIME = 0.2
 
 def _array(kind: types.Type, dimensions: int, **options) -> types.Array:
     return types.Array(kind, dimensions, "C", **options)
@@ -36,7 +36,8 @@ ENTRIES = {
     "relax": (engine.relax, (GRAPH, types.int64, FLOATS, types.boolean)),
 }
 
-_interpreted_time = 0.0
+# Time spent in each kernel without compiling it, or expected to be
+_spent = dict.fromkeys(KERNELS, 0.0)
 
 
 @cache
@@ -59,13 +60,12 @@ def process(mol: Chem.Mol | Iterable[Chem.Mol | None], names: Iterable[str], fun
     :param names: entries needed by the function if it is compiled
     :param function: takes a molecule and whether to use compiled code
     """
-    global _interpreted_time
     is_compiled = all(_is_ready(*ENTRIES[name]) for name in names)
     if mol is None or isinstance(mol, Chem.Mol):
         return function(mol, is_compiled)
     mols, results = list(mol), []
-    if len(mols) >= SMALL_BATCH:
-        _interpreted_time = KERNEL_TIME
+    for name in _spent:
+        _spent[name] += len(mols) * INTERPRETED_TIME
     for item in mols:
         try:
             results.append(function(item, is_compiled or len(mols) >= BATCH))
@@ -88,17 +88,19 @@ def _interpreted_kernels() -> dict:
     content, functions = _interpret(kernels), _interpret(trigonometry)
     for name in ("sine", "arccosine"):
         content[name] = trigonometry.get_intel(name) or functions[f"rounded_{name}"]
-    return content
+    fast = _interpret(quick)
+    fast.update(emulation.FUNCTIONS, arccosine=content["arccosine"])
+    return content | {"settle": fast["settle"]}
 
 
 def run_kernel(name: str, *args) -> float | int:
-    """Run a function of `kernels`, compiled once it would have taken less time than was spent without."""
-    global _interpreted_time
-    function = getattr(kernels, name)
-    if _interpreted_time >= KERNEL_TIME or _is_ready(function, tuple(map(typeof, args))):
+    """Run one of the kernels, compiled once it would have taken less time than was spent without."""
+    module, duration = KERNELS[name]
+    function = getattr(module, name)
+    if _spent[name] >= duration or _is_ready(function, tuple(map(typeof, args))):
         return function(*args)
     start = time.perf_counter()
     with np.errstate(all="ignore"):
         result = _interpreted_kernels()[name](*args)
-    _interpreted_time += time.perf_counter() - start
+    _spent[name] += time.perf_counter() - start
     return result

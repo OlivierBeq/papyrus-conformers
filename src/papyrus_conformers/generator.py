@@ -44,8 +44,7 @@ def generate_3d(
         default
     :param use_hs: should hydrogens start from their positions in the input, those missing being placed around it;
         the orientation of some groups, such as N-methylamines, depends on them
-    :param fast: should energies be minimized in fewer steps, for other coordinates of the same quality; only changes
-        something once the calculation is compiled
+    :param fast: should energies be minimized in fewer steps, for other coordinates of the same quality
     :return: a copy of the molecule with a single 3D conformer, or a list of them with None for those that failed
     :raises ConformerGenerationError: if the only molecule is not valid or its coordinates cannot be generated
     """
@@ -66,7 +65,7 @@ def _generate_3d(
         coords = _run_engine(graph, random, fast)
     else:
         try:
-            build_coordinates(graph, random)
+            build_coordinates(graph, random, fast)
         except ZeroDivisionError as e:
             raise ConformerGenerationError("Coordinates are not finite") from e
         coords = np.array(graph.coords)
@@ -100,8 +99,7 @@ def minimize(
 
     :param mol: molecule with 3D coordinates and explicit hydrogens, left untouched, or several ones
     :param max_iterations: maximum number of steps
-    :param fast: should fewer steps be used, for other coordinates of similar energy; only changes something once the
-        calculation is compiled
+    :param fast: should fewer steps be used, for other coordinates of similar energy
     :return: a copy of the molecule with a single 3D conformer, or a list of them with None for those that failed
     :raises ConformerGenerationError: if the only molecule is not valid
     """
@@ -120,17 +118,17 @@ def _minimize(mol: Chem.Mol, max_iterations: int, fast: bool, is_compiled: bool)
     if is_compiled:
         relax(graph, max_iterations, get_jitter(len(graph[1])), fast)
     else:
-        ForceField(graph).minimize(max_iterations)
+        ForceField(graph).minimize(max_iterations, fast=fast)
     result = Chem.Mol(mol)
     set_coordinates(result, graph[4] if is_compiled else np.array(graph.coords))
     return result
 
-def build_coordinates(graph: Graph, random: SubtractiveRandom | None = None) -> None:
+def build_coordinates(graph: Graph, random: SubtractiveRandom | None = None, fast: bool = False) -> None:
     """Set the coordinates of a graph with explicit hydrogens, as `engine.generate` does on compiled ones."""
     random = random or SubtractiveRandom()
     heavy = remove_hydrogens(graph)
-    Builder(heavy, random).build()
+    Builder(heavy, random, fast).build()
     sizes = smallest_ring_sizes(graph, Perception(graph).rings)
     for atom, origin in enumerate(heavy.origin):
         graph.coords[origin] = heavy.coords[atom]
-    finish(graph, sizes, random)
+    finish(graph, sizes, random, fast)
