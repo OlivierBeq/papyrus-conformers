@@ -1,9 +1,11 @@
 <div align="center">
 
-  # Papyrus conformers
+  # 🧊 papyrus-conformers
 
+  [![PyPI version](https://img.shields.io/pypi/v/papyrus-conformers.svg)](https://pypi.org/project/papyrus-conformers/)
+  [![Supported Python versions](https://img.shields.io/pypi/pyversions/papyrus-conformers.svg)](https://pypi.org/project/papyrus-conformers/)
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-  [![Tests](https://github.com/OlivierBeq/Papyrus_conformers/actions/workflows/ci.yml/badge.svg)](https://github.com/OlivierBeq/Papyrus_conformers/actions/workflows/ci.yml)
+  [![Tests](https://github.com/OlivierBeq/papyrus-conformers/actions/workflows/ci.yml/badge.svg)](https://github.com/OlivierBeq/papyrus-conformers/actions/workflows/ci.yml)
   [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 </div>
 
@@ -11,23 +13,32 @@ Calculate the three-dimensional coordinates of [RDKit](https://www.rdkit.org/) m
 
 Each molecule is divided into chains and ring systems, 3D coordinates are generated for each fragment and put together, and a few cycles of energy minimization clean up the structure. Any original coordinates, either 2D or 3D, are discarded.
 
+## ✨ Features
+
+- 🧩 **Built from fragments**: chains and ring systems are laid out separately, then superposed onto one another.
+- 🔁 **Deterministic**: the same molecule always gets the same coordinates, if its atoms and bonds are in the same order.
+- 🧬 **Stereo aware**: the configurations of double bonds and tetrahedral stereocenters are corrected at the end.
+- 💧 **Hydrogens**: they can be placed around existing 2D or 3D coordinates, with or without calculating new ones.
+- 🔧 **Minimization**: any 3D structure can be minimized with the same force field.
+
 ## 📦 Installation
 
 ```bash
-pip install git+https://github.com/OlivierBeq/Papyrus_conformers.git
+pip install papyrus-conformers
 ```
 
-Or from a local copy:
+## 🛠 Requirements
 
-```bash
-pip install ./Papyrus_conformers
-```
+- Python 3.11+
+- [RDKit](https://www.rdkit.org/docs/Install.html)
+- [NumPy](https://numpy.org/)
+- [Numba](https://numba.pydata.org/)
 
-Python 3.11 or above is required. RDKit, NumPy and Numba are installed automatically, and so is the maths library of Intel (proprietary, but free of charge) on 64-bit x86 Windows and Linux.
+They are installed automatically, and so is the maths library of Intel (proprietary, but free of charge) on 64-bit x86 Windows and Linux.
 
-The first calculation takes a few seconds, as the energy functions are compiled. Following ones take milliseconds.
+## 💡 Usage
 
-## Usage
+### Quickstart
 
 ```python
 from rdkit import Chem
@@ -38,6 +49,8 @@ mol_3d = generate_3d(mol)
 
 print(Chem.MolToMolBlock(mol_3d))
 ```
+
+The first calculation takes a few seconds, as the energy functions are compiled. Following ones take milliseconds.
 
 The input molecule is left untouched: a copy with a single 3D conformer is returned, with the same atoms in the same order.
 
@@ -107,7 +120,7 @@ random = SubtractiveRandom()
 mols_3d = [generate_3d(mol, random=random) for mol in mols]
 ```
 
-## API
+## 📖 API
 
 ### `generate_3d(mol, add_hs=False, random=None, use_hs=False)`
 
@@ -146,7 +159,7 @@ In 2D, hydrogens are 1 angstrom away from their atom, in a direction that depend
 
 In 3D, they are placed along the free directions of the atom, at the sum of the covalent radii. Hydrogens that are already explicit only move if others are added to the same atom.
 
-## How it works
+## 🔬 How it works
 
 1. **Preparation**: coordinates are discarded and hydrogens are set aside. Rings, aromaticity and hybridizations are perceived.
 2. **Division**: the molecule is divided into ring systems, and the bonds outside of rings into chains, starting with those between two rings, then the longest.
@@ -159,7 +172,7 @@ The force field has terms for bonds, angles, torsions, planarity and non-bonded 
 
 The components of salts and mixtures are laid side by side.
 
-## Limitations
+## 🚧 Limitations
 
 - One conformer is generated, which is neither the global minimum nor a bioactive conformation.
 - Stereochemistry is read from the molecule, not from its coordinates. RDKit's file parsers already assign it from the coordinates; otherwise call `Chem.AssignStereochemistryFrom3D` first. Only double bonds of 2D mol blocks, and those without stereochemistry, are kept as they were drawn, which may differ from RDKit if both substituents of an atom are on the same side of the bond.
@@ -168,10 +181,15 @@ The components of salts and mixtures are laid side by side.
 - Bonds may be stretched in cages such as cubane, and in some spiro and fused rings of macrocycles.
 - The configuration of atropisomers and of non-tetrahedral metal centers is not enforced.
 
+## 📚 Learn more
+
+- [papyrus-tautomers](https://github.com/OlivierBeq/papyrus-tautomers), to enumerate and canonicalize tautomers.
+- [Papyrus-scripts](https://github.com/OlivierBeq/Papyrus-scripts), to work with the Papyrus bioactivity dataset.
+
 ## 🤝 Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/OlivierBeq/papyrus-conformers/blob/HEAD/CONTRIBUTING.md).
 
 ## 📄 License
 
-[MIT](LICENSE)
+This project is licensed under the [MIT License](https://github.com/OlivierBeq/papyrus-conformers/blob/HEAD/LICENSE).

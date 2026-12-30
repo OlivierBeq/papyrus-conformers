@@ -20,29 +20,34 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
-    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Chemistry",
     "Typing :: Typed",
 ]
-keywords = ["cheminformatics", "conformer", "3D coordinates", "rdkit", "papyrus"]
+keywords = ["conformers", "3D coordinates", "cheminformatics", "RDKit", "papyrus"]
 dependencies = [
     "icc_rt<2020; (sys_platform == 'win32' and platform_machine == 'AMD64') or (sys_platform == 'linux' and platform_machine == 'x86_64')",
     "llvmlite",
-    "numba",
+    "numba>=0.61",
     "numpy",
     "rdkit>=2025.3.3",
 ]
 
 [project.urls]
-Homepage = "https://github.com/OlivierBeq/Papyrus_conformers"
+Homepage = "https://github.com/OlivierBeq/papyrus-conformers"
+Repository = "https://github.com/OlivierBeq/papyrus-conformers"
+Issues = "https://github.com/OlivierBeq/papyrus-conformers/issues"
 
 [project.optional-dependencies]
 testing = [
     "pytest",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.coverage.run]
 source = ["src/papyrus_conformers"]
