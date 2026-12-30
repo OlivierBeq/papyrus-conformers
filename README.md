@@ -236,7 +236,7 @@ minimize(mol, max_iterations=1000, fast=False)
 
 **Returns** a copy of the molecule with minimized coordinates. Atoms are slightly moved first, even with `max_iterations=0`.
 
-**Raises** `ValueError` without 3D coordinates.
+**Raises** `ValueError` without 3D coordinates, and `ConformerGenerationError` if they are or become infinite.
 
 ### `add_hydrogens`
 

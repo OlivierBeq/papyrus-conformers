@@ -33,6 +33,12 @@ def check_molecule(mol: Chem.Mol | None) -> None:
         raise ValueError("Cannot generate the coordinates of an empty molecule")
 
 
+def check_coordinates(coords: np.ndarray) -> None:
+    """Raise an error if coordinates are not finite."""
+    if not np.isfinite(coords).all():
+        raise ConformerGenerationError("Coordinates are not finite")
+
+
 def set_coordinates(mol: Chem.Mol, coords: np.ndarray, is_3d: bool = True) -> None:
     """Replace the conformers of a molecule by a single one."""
     mol.RemoveAllConformers()

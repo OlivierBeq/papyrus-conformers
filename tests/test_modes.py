@@ -112,6 +112,26 @@ def test_failures():
     assert add_hydrogens([]) == []
 
 
+@pytest.mark.parametrize("is_compiled", [True, False])
+@pytest.mark.parametrize("fast", [True, False])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), 1e200])
+def test_infinite_input(monkeypatch, value, fast, is_compiled):
+    if not is_compiled:
+        monkeypatch.setattr(compilation, "_is_ready", lambda function, signature: False)
+        monkeypatch.setattr(compilation, "_spent", dict.fromkeys(compilation.KERNELS, -1e9))
+    mol = generate_3d(Chem.MolFromSmiles("CCO"), add_hs=True)
+    mol.GetConformer().SetPositions(positions(mol) * value)
+    with pytest.raises(ConformerGenerationError, match="finite"):
+        minimize(mol, fast=fast)
+    assert minimize([mol], fast=fast) == [None]
+    # Coordinates that are discarded do not matter
+    assert np.isfinite(positions(generate_3d(mol))).all()
+    if not np.isfinite(value):
+        for function in (add_hydrogens, lambda mol: generate_3d(mol, use_hs=True)):
+            with pytest.raises(ConformerGenerationError, match="finite"):
+                function(mol)
+
+
 def test_stamp_of_cache(tmp_path):
     (tmp_path / "first.py").write_text("a = 1")
     stamps = [caching.get_stamp(tmp_path)]

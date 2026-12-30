@@ -9,7 +9,7 @@ from rdkit import Chem
 
 from papyrus_conformers import engine
 from papyrus_conformers.compilation import process
-from papyrus_conformers.conversion import check_molecule, convert, get_positions, set_coordinates
+from papyrus_conformers.conversion import check_coordinates, check_molecule, convert, get_positions, set_coordinates
 from papyrus_conformers.elements import covalent_radius
 from papyrus_conformers.geometry import (
     Point,
@@ -63,6 +63,7 @@ def _add_hydrogens(mol: Chem.Mol, is_compiled: bool) -> Chem.Mol:
 def locate_hydrogens(graph: Graph | tuple, mol: Chem.Mol) -> None:
     """Set the coordinates of a graph, compiled or not, from its molecule, around which added hydrogens are placed."""
     points, is_compiled = get_positions(mol), isinstance(graph, tuple)
+    check_coordinates(points)
     if is_compiled:
         graph[4][: len(points)] = points
     else:
@@ -74,6 +75,7 @@ def locate_hydrogens(graph: Graph | tuple, mol: Chem.Mol) -> None:
         engine.locate_hydrogens(graph, len(points), is_3d, pack_random())
     else:
         orient_hydrogens(graph, sorted({graph.neighbors(atom)[0] for atom in range(len(points), len(graph))}), is_3d)
+
 
 def orient_hydrogens(graph: Graph, atoms: list[int], is_3d: bool) -> None:
     """Place all the hydrogens of some atoms of a molecule, as `engine.locate_hydrogens` does on compiled graphs.

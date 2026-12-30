@@ -11,6 +11,7 @@ from papyrus_conformers.builder import Builder
 from papyrus_conformers.compilation import process
 from papyrus_conformers.conversion import (
     ConformerGenerationError,
+    check_coordinates,
     check_molecule,
     convert,
     remove_hydrogens,
@@ -66,11 +67,10 @@ def _generate_3d(
     else:
         try:
             build_coordinates(graph, random, fast)
-        except ZeroDivisionError as e:
+        except (ArithmeticError, ValueError) as e:
             raise ConformerGenerationError("Coordinates are not finite") from e
         coords = np.array(graph.coords)
-    if not np.isfinite(coords).all():
-        raise ConformerGenerationError("Coordinates are not finite")
+    check_coordinates(coords)
     result = Chem.Mol(mol)
     if add_hs:
         result.UpdatePropertyCache(strict=False)
@@ -101,7 +101,7 @@ def minimize(
     :param max_iterations: maximum number of steps
     :param fast: should fewer steps be used, for other coordinates of similar energy
     :return: a copy of the molecule with a single 3D conformer, or a list of them with None for those that failed
-    :raises ConformerGenerationError: if the only molecule is not valid
+    :raises ConformerGenerationError: if the only molecule is not valid or its coordinates are not finite
     """
     return process(
         mol, ["read", "locate", "relax"],
@@ -117,11 +117,18 @@ def _minimize(mol: Chem.Mol, max_iterations: int, fast: bool, is_compiled: bool)
     locate_hydrogens(graph, mol)
     if is_compiled:
         relax(graph, max_iterations, get_jitter(len(graph[1])), fast)
+        coords = graph[4]
     else:
-        ForceField(graph).minimize(max_iterations, fast=fast)
+        try:
+            ForceField(graph).minimize(max_iterations, fast=fast)
+        except (ArithmeticError, ValueError) as e:
+            raise ConformerGenerationError("Coordinates are not finite") from e
+        coords = np.array(graph.coords)
+    check_coordinates(coords)
     result = Chem.Mol(mol)
-    set_coordinates(result, graph[4] if is_compiled else np.array(graph.coords))
+    set_coordinates(result, coords)
     return result
+
 
 def build_coordinates(graph: Graph, random: SubtractiveRandom | None = None, fast: bool = False) -> None:
     """Set the coordinates of a graph with explicit hydrogens, as `engine.generate` does on compiled ones."""
