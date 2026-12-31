@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="https://raw.githubusercontent.com/OlivierBeq/papyrus-conformers/HEAD/figures/papyrus-conformers-logo.png" alt="papyrus-conformers logo" width="231">
+  <img src="https://raw.githubusercontent.com/OlivierBeq/papyrus-conformers/HEAD/figures/papyrus-conformers-wordmark.png" alt="papyrus-conformers" width="260">
 
   # 🧊 papyrus-conformers
 
